@@ -11,7 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPersistentModelIndex>
+#include <QScopedValueRollback>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTimer>
@@ -157,22 +157,25 @@ PropertiesPanel::PropertiesPanel(MapEditor *editor,
                     return;
                 }
                 const int mask = item->data(0, Qt::UserRole + 1).toInt();
-                qreal value;
-                if (mask && item->parent()) {
-                    int flags = item->parent()->text(1).toInt();
-                    value = item->checkState(1) == Qt::Checked ? flags | mask : flags & ~mask;
-                } else {
-                    bool valid = false;
-                    value = item->text(1).toDouble(&valid);
-                    if (!valid) value = std::numeric_limits<qreal>::quiet_NaN();
-                }
                 const auto property = static_cast<MapEditor::Property>(
                     item->data(0, Qt::UserRole).toInt());
                 const QPersistentModelIndex index = m_propertiesControl->indexFromItem(item, column);
-                // Committing rebuilds the tree. Qt still accesses the item after
-                // emitting itemChanged (notably for check states), so let that
-                // call finish before retiring the row. Ignore edits whose row
-                // or panel was removed before the queued commit runs.
+                // Let Qt finish processing the item before a commit can retire it.
+                if (mask && item->parent()) {
+                    const bool checked = item->checkState(1) == Qt::Checked;
+                    QTimer::singleShot(0, this, [this, index, property, mask, checked] {
+                        if (!index.isValid()) return;
+                        // Read the latest value so queued toggles compose in order.
+                        const QPersistentModelIndex group = index.parent().siblingAtColumn(1);
+                        const int flags = group.data().toInt();
+                        QScopedValueRollback guard(m_committingFlags, group);
+                        m_editor->setSelectedProperty(property, checked ? flags | mask : flags & ~mask);
+                    });
+                    return;
+                }
+                bool valid = false;
+                qreal value = item->text(1).toDouble(&valid);
+                if (!valid) value = std::numeric_limits<qreal>::quiet_NaN();
                 QTimer::singleShot(0, this, [this, index, property, value] {
                     if (index.isValid()) m_editor->setSelectedProperty(property, value);
                 });
@@ -202,6 +205,13 @@ PropertiesPanel::PropertiesPanel(MapEditor *editor,
 void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties> properties)
 {
     const QSignalBlocker blocker(m_propertiesControl);
+    // A wall checkbox changes only cstat. Keep the active checkbox and
+    // persistent wall editors alive during the synchronous editor callback.
+    if (m_committingFlags.isValid() && properties && properties->wall) {
+        m_propertiesControl->model()->setData(
+            m_committingFlags, QString::number(properties->wall->values.cstat));
+        return;
+    }
     // Clearing the rows can finish an edit while its widget is being retired.
     const QSignalBlocker delegateBlocker(m_propertyDelegate);
     m_propertiesControl->clear();

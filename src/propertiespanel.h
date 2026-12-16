@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mapeditor.h"
+#include <QPersistentModelIndex>
 #include <QWidget>
 
 class PropertyValueDelegate;
@@ -27,6 +28,7 @@ private:
     MapEditor *m_editor = nullptr;
     TextureBrowserWindow *m_textureBrowserWindow = nullptr;
     QTreeWidget *m_propertiesControl = nullptr;
+    QPersistentModelIndex m_committingFlags;
     PropertyValueDelegate *m_propertyDelegate = nullptr;
     QGroupBox *m_trorLayersPanel = nullptr;
     QLabel *m_layersStatus = nullptr;

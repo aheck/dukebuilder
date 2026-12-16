@@ -100,9 +100,34 @@ int main(int argc, char **argv)
     require(row("Length")->text(1) == "1024", "Wall selection renders length");
     auto *side = qobject_cast<QComboBox *>(tree->itemWidget(row("Side"), 1));
     require(side && side->count() == 1 && !side->isEnabled(), "One-sided wall has a fixed side");
+    auto *flags = row("Flags (cstat)");
+    flags->setExpanded(true);
+    const QPersistentModelIndex blocking = tree->indexFromItem(flags->child(0), 1);
+    flags->child(0)->setCheckState(1, Qt::Checked);
+    flags->child(3)->setCheckState(1, Qt::Checked);
+    QApplication::processEvents();
+    require(blocking.isValid(), "Wall checkbox edits preserve the active row");
+    require(flags->text(1) == "9", "Rapid wall checkbox edits retain both flags");
+    panel->resize(480, 800);
+    panel->show();
+    QApplication::processEvents();
+    tree->scrollToItem(flags->child(0));
+    const QPoint indicator(tree->columnViewportPosition(1) + 8,
+                           tree->visualItemRect(flags->child(0)).center().y());
+    const QPoint global = tree->viewport()->mapToGlobal(indicator);
+    QMouseEvent press(QEvent::MouseButtonPress, indicator, global,
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, indicator, global,
+                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &release);
+    QApplication::processEvents();
+    require(row("Flags (cstat)")->text(1) == "8", "Clearing blocking preserves Flip X");
     row("Shade")->setText(1, "9");
     QApplication::processEvents();
     require(row("Shade")->text(1) == "9", "Wall edit survives document refresh");
+
+    require(row("Flags (cstat)")->text(1) == "8", "Wall flags survive a full refresh");
 
     editor.setMode(MapEditor::Mode::Sprites);
     click({256,256});
