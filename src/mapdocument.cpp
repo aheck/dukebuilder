@@ -99,9 +99,11 @@ bool MapDocument::alignSpriteToSurface(SpriteId id, bool floor, QString &error)
     error.clear();
     if (id >= m_sprites.size()) { error = "Select a sprite first."; return false; }
     auto sprite = m_sprites[id];
+    // A move can leave the old assignment behind. Keep it only if it
+    // still identifies a layer at the sprite's current position.
+    const auto owners = sectorsAt(sprite.position);
     auto owner = sprite.sectorId;
-    if (!owner || *owner >= m_sectors.size()) {
-        const auto owners = sectorsAt(sprite.position);
+    if (!owner || std::find(owners.begin(), owners.end(), *owner) == owners.end()) {
         if (owners.size() != 1) { error = "Sprite needs an unambiguous sector assignment."; return false; }
         owner = owners.front();
     }

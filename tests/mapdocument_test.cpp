@@ -147,6 +147,25 @@ int main()
     }
 
     {
+        MapDocument doc;
+        QString error;
+        require(doc.addPolyline({{0,0},{1024,0},{1024,1024},{0,1024}}, true), "Source room");
+        require(doc.addPolyline({{2048,0},{3072,0},{3072,1024},{2048,1024}}, true), "Destination room");
+        doc.setSectorFloorZ(0, 100);
+        doc.setSectorFloorZ(1, 500);
+        const auto id = doc.addSprite({256,256});
+        require(doc.alignSpriteToSurface(id, true, error) && doc.sprites()[id].z == 100,
+                "Initial alignment assigns the source sector");
+        doc.setSpritePositions({{id, {2304,256}}});
+        require(doc.alignSpriteToSurface(id, true, error) && doc.sprites()[id].z == 500
+                && doc.sprites()[id].sectorId == 1, "Moved sprite aligns to the destination floor");
+        doc.setSpritePositions({{id, {1536,256}}});
+        const auto outside = doc;
+        require(!doc.alignSpriteToSurface(id, false, error) && doc == outside,
+                "A previous sector cannot supply a ceiling outside all rooms");
+    }
+
+    {
         MapDocument transformed;
         QString error;
         require(transformed.addPolyline({{0,0},{1024,0},{1024,512},{0,512}}, true), "Transform source");
@@ -276,6 +295,11 @@ int main()
         sprite.position = {256,512}; sprite.z = -14000; sprite.texture = 1; sprite.sectorId = 1;
         const auto spriteId = stacked.addSprite(sprite.position);
         stacked.setSprite(spriteId,sprite);
+        auto moved = stacked;
+        moved.setSpritePositions({{spriteId, {768,512}}});
+        require(moved.alignSpriteToSurface(spriteId, true, error)
+                && moved.sprites()[spriteId].sectorId == 1 && moved.sprites()[spriteId].z == -12288,
+                "Alignment preserves a valid layer in overlapping rooms");
         const auto before = stacked;
         require(!stacked.addPolyline({{512,0},{512,1024}},false,&error) && stacked == before,
             "Unfiltered ambiguous split fails transactionally");
