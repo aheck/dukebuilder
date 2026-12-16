@@ -149,6 +149,16 @@ int main(int argc, char **argv)
     alignment->activated(alignment->currentIndex());
     QApplication::processEvents();
     require((editor.document().sprites()[sprite].cstat & 48) == 16, "Queued choice commits to sprite");
+    auto *spriteFlags = row("Flags (cstat)");
+    spriteFlags->child(0)->setCheckState(1, Qt::Checked);
+    spriteFlags->child(1)->setCheckState(1, Qt::Checked);
+    spriteFlags->child(8)->setCheckState(1, Qt::Checked);
+    spriteFlags->child(0)->setCheckState(1, Qt::Unchecked);
+    QApplication::processEvents();
+    const int expectedFlags = 16 | 2 | 32768;
+    require(editor.document().sprites()[sprite].cstat == expectedFlags
+            && row("Flags (cstat)")->text(1) == QString::number(expectedFlags),
+            "Rapid sprite toggles preserve alignment and apply checks and clears in order");
     alignment = qobject_cast<QComboBox *>(tree->itemWidget(row("Alignment"), 1));
     alignment->setCurrentIndex(alignment->findData(2));
     alignment->activated(alignment->currentIndex());

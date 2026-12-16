@@ -213,6 +213,8 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         std::optional<int> flags;
         if (properties->wall && property == MapEditor::Property::Cstat) {
             flags = properties->wall->values.cstat;
+        } else if (properties->sprite && property == MapEditor::Property::Cstat) {
+            flags = properties->sprite->cstat;
         } else if (properties->sector) {
             if (property == MapEditor::Property::FloorStat) flags = properties->sector->floorstat;
             if (property == MapEditor::Property::CeilingStat) flags = properties->sector->ceilingstat;
