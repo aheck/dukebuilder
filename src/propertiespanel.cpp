@@ -205,12 +205,22 @@ PropertiesPanel::PropertiesPanel(MapEditor *editor,
 void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties> properties)
 {
     const QSignalBlocker blocker(m_propertiesControl);
-    // A wall checkbox changes only cstat. Keep the active checkbox and
-    // persistent wall editors alive during the synchronous editor callback.
-    if (m_committingFlags.isValid() && properties && properties->wall) {
-        m_propertiesControl->model()->setData(
-            m_committingFlags, QString::number(properties->wall->values.cstat));
-        return;
+    // Keep pending checkbox indexes alive by refreshing only the changed
+    // group's numeric value during the synchronous editor callback.
+    if (m_committingFlags.isValid() && properties) {
+        const auto property = static_cast<MapEditor::Property>(
+            m_committingFlags.sibling(m_committingFlags.row(), 0).data(Qt::UserRole).toInt());
+        std::optional<int> flags;
+        if (properties->wall && property == MapEditor::Property::Cstat) {
+            flags = properties->wall->values.cstat;
+        } else if (properties->sector) {
+            if (property == MapEditor::Property::FloorStat) flags = properties->sector->floorstat;
+            if (property == MapEditor::Property::CeilingStat) flags = properties->sector->ceilingstat;
+        }
+        if (flags) {
+            m_propertiesControl->model()->setData(m_committingFlags, QString::number(*flags));
+            return;
+        }
     }
     // Clearing the rows can finish an edit while its widget is being retired.
     const QSignalBlocker delegateBlocker(m_propertyDelegate);

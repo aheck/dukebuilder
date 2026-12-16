@@ -89,6 +89,16 @@ int main(int argc, char **argv)
     row("Floor flags")->child(0)->setCheckState(1, Qt::Checked);
     QApplication::processEvents();
     require(editor.document().sectors()[0].floorstat & 1, "Flag checkbox updates selected sector");
+    row("Floor flags")->child(2)->setCheckState(1, Qt::Checked);
+    row("Ceiling flags")->child(4)->setCheckState(1, Qt::Checked);
+    row("Floor flags")->child(3)->setCheckState(1, Qt::Checked);
+    row("Ceiling flags")->child(5)->setCheckState(1, Qt::Checked);
+    row("Ceiling flags")->child(4)->setCheckState(1, Qt::Unchecked);
+    QApplication::processEvents();
+    require(editor.document().sectors()[0].floorstat == 13 && row("Floor flags")->text(1) == "13",
+            "Rapid floor edits retain existing flags and both new flags");
+    require(editor.document().sectors()[0].ceilingstat == 32 && row("Ceiling flags")->text(1) == "32",
+            "Interleaved ceiling edits apply in order, including clearing a flag");
     row("Floor flags")->child(0)->setCheckState(1, Qt::Unchecked);
     panel->setProperties(std::nullopt);
     QApplication::processEvents();
