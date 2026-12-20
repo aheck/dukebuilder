@@ -6,7 +6,10 @@
 
 ToolbarIconEngine::ToolbarIconEngine(ToolbarSymbol symbol) : m_symbol(symbol) {}
 
-QIconEngine *ToolbarIconEngine::clone() const { return new ToolbarIconEngine(m_symbol); }
+QIconEngine *ToolbarIconEngine::clone() const
+{
+    return new ToolbarIconEngine(m_symbol);
+}
 
 void ToolbarIconEngine::paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State)
 {
@@ -20,6 +23,7 @@ void ToolbarIconEngine::paint(QPainter *painter, const QRect &rect, QIcon::Mode 
     const QColor ink = palette.color(group, QPalette::ButtonText);
     const QColor accent = palette.color(group, QPalette::Highlight);
     painter->setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+
     if (m_symbol == ToolbarSymbol::DrawMode) {
         painter->setBrush(accent);
         painter->drawPolygon(QPolygonF{QPointF(4, 20), QPointF(6, 14),
@@ -127,6 +131,7 @@ QPixmap ToolbarIconEngine::pixmap(const QSize &size, QIcon::Mode mode, QIcon::St
     result.fill(Qt::transparent);
     QPainter painter(&result);
     paint(&painter, QRect(QPoint(), size), mode, state);
+
     return result;
 }
 

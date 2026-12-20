@@ -271,7 +271,9 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                                const std::vector<std::pair<int, QString>> &choices) {
         auto *row = new QTreeWidgetItem(m_propertiesControl, {name, ""});
         auto *combo = new QComboBox(m_propertiesControl);
-        for (const auto &[id, label] : choices) combo->addItem(label, id);
+        for (const auto &[id, label] : choices) {
+            combo->addItem(label, id);
+        }
         combo->setCurrentIndex(combo->findData(value));
         m_propertiesControl->setItemWidget(row, 1, combo);
         const QPersistentModelIndex index = m_propertiesControl->model()->index(
@@ -281,6 +283,7 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                     if (index.isValid()) m_editor->setSelectedProperty(property, combo->itemData(selected).toInt());
                 }, Qt::QueuedConnection);
     };
+
     const auto advancedGroup = [&]() {
         auto *group = new QTreeWidgetItem(m_propertiesControl, {"Advanced", ""});
         group->setFlags(Qt::ItemIsEnabled);
@@ -288,17 +291,24 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                                .toStringList().contains(group->text(0)));
         return group;
     };
+
     if (properties->wall) {
         const auto &wall = *properties->wall;
         auto *sideRow = new QTreeWidgetItem(m_propertiesControl, {"Side", ""});
         auto *sideChooser = new QComboBox(m_propertiesControl);
         const auto addSide = [&](const QString &name,
                                  std::optional<MapDocument::SectorId> sector, bool reversed) {
-            if (sector) sideChooser->addItem(name + " - Sector " + QString::number(*sector), reversed);
+            if (sector) {
+                sideChooser->addItem(name + " - Sector " + QString::number(*sector), reversed);
+            }
         };
         addSide("Front", wall.forwardSector, false);
         addSide("Back", wall.reverseSector, true);
-        if (sideChooser->count() == 0) sideChooser->addItem("Front", false);
+
+        if (sideChooser->count() == 0) {
+            sideChooser->addItem("Front", false);
+        }
+
         sideChooser->setCurrentIndex(sideChooser->findData(wall.reversed));
         sideChooser->setEnabled(sideChooser->count() > 1);
         m_propertiesControl->setItemWidget(sideRow, 1, sideChooser);
@@ -316,11 +326,13 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         m_wallTextureLabel->setText(wall.oppositeTexture ? selectedSide + " texture" : "Wall texture");
         updateTexturePreview(m_wallTexturePreview, values.texture, selectedSide);
         m_oppositeTexturePanel->setVisible(wall.oppositeTexture.has_value());
+
         if (wall.oppositeTexture) {
             const QString oppositeSide = wall.reversed ? "Front wall" : "Back wall";
             m_oppositeTextureLabel->setText(oppositeSide + " texture");
             updateTexturePreview(m_oppositeTexturePreview, *wall.oppositeTexture, oppositeSide);
         }
+
         m_wallTexturePreviews->show();
         addTextureProperty("Texture", values.texture, MapEditor::Property::Texture);
         addTextureProperty("Overlay texture", values.overlayTexture, MapEditor::Property::OverlayTexture);
@@ -335,6 +347,7 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                   {8,"Flip X"},{16,"Masked"},{32,"One-way"},{64,"Block hitscan"},
                   {128,"Translucent"},{256,"Flip Y"},{512,"Reverse translucency"}});
         addProperty("Hitag", QString::number(values.hitag), MapEditor::Property::Hitag);
+
         if (values.upLink) {
             new QTreeWidgetItem(m_propertiesControl, {"TROR upper wall", QString("%1 (%2)").arg(values.upLink->wall).arg(values.upLink->reversed ? "back" : "front")});
         } else {
@@ -342,11 +355,16 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
             m_propertiesControl->openPersistentEditor(
                 m_propertiesControl->topLevelItem(m_propertiesControl->topLevelItemCount() - 1), 1);
         }
+
         if (values.downLink) {
             new QTreeWidgetItem(m_propertiesControl, {"TROR lower wall", QString("%1 (%2)").arg(values.downLink->wall).arg(values.downLink->reversed ? "back" : "front")});
-        } else { addProperty("Extra", QString::number(values.extra), MapEditor::Property::Extra, advancedGroup()); }
+        } else {
+            addProperty("Extra", QString::number(values.extra), MapEditor::Property::Extra, advancedGroup());
+        }
+
         return;
     }
+
     if (properties->sector) {
         const auto &sector = *properties->sector;
         auto *sectorNumber = new QTreeWidgetItem(m_propertiesControl,
@@ -460,15 +478,18 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
     });
     // Queue commits because applying a property rebuilds this entire tree.
     connect(angleDial, &QDial::valueChanged, angleControl, commitAngle, Qt::QueuedConnection);
+
     if (properties->texture) {
         updateTexturePreview(m_spriteTexturePreview, *properties->texture, "Sprite");
         m_spriteTexturePreviews->show();
         addTextureProperty("Texture", *properties->texture, MapEditor::Property::Texture);
     }
+
     if (properties->hitag) {
         addProperty("Hitag", QString::number(*properties->hitag),
                     MapEditor::Property::Hitag);
     }
+
     if (properties->lotag) {
         auto *row = addProperty("Lotag", QString::number(*properties->lotag),
                                 MapEditor::Property::Lotag);
@@ -477,6 +498,7 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         row->setToolTip(0, QString::fromUtf8(spriteLotags(tile).description));
         m_propertiesControl->openPersistentEditor(row, 1);
     }
+
     if (properties->sprite) {
         const auto &sprite = *properties->sprite;
         addFlags("Flags (cstat)", sprite.cstat, MapEditor::Property::Cstat,
@@ -489,20 +511,25 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         auto paletteNumbers = m_textureBrowserWindow->paletteNumbers();
         paletteNumbers.insert(sprite.palette);
         std::vector<std::pair<int, QString>> paletteChoices;
+
         for (int palette : paletteNumbers) {
             paletteChoices.emplace_back(palette, QString::number(palette));
         }
+
         addChoice("Palette", sprite.palette, MapEditor::Property::Palette, paletteChoices);
         addProperty("Collision size", QString::number(sprite.clipdist), MapEditor::Property::Clipdist);
         addProperty("X repeat", QString::number(sprite.xrepeat), MapEditor::Property::XRepeat);
         addProperty("Y repeat", QString::number(sprite.yrepeat), MapEditor::Property::YRepeat);
+
         if (sprite.floorAligned()) {
             addProperty("Sprite slope", QString::number(sprite.slope()), MapEditor::Property::SpriteSlope);
         }
+
         if ((sprite.cstat & 48) != 48) {
             addProperty("X offset", QString::number(sprite.xoffset), MapEditor::Property::XOffset);
             addProperty("Y offset", QString::number(sprite.yoffset), MapEditor::Property::YOffset);
         }
+
         auto *advanced = advancedGroup();
         addProperty("Status", QString::number(sprite.statnum), MapEditor::Property::Status, advanced);
         addProperty("Owner", QString::number(sprite.owner), MapEditor::Property::Owner, advanced);
@@ -526,8 +553,10 @@ void PropertiesPanel::refreshLayers()
             if (std::any_of(sectors.begin(), sectors.end(), [&](auto id) { return layers[i].sectors.count(id); }))
                 names.append(QString("Layer %1").arg(i + 1));
         }
+
         return names.isEmpty() ? QString("None") : names.join(", ");
     };
+
     for (std::size_t index = 0; index < layers.size(); ++index) {
         const auto &layer = layers[index];
         const auto title = QString("Layer %1 · %2 sector%3%4").arg(index + 1).arg(layer.sectors.size())
@@ -536,15 +565,18 @@ void PropertiesPanel::refreshLayers()
             QString("%1 … %2").arg(layer.ceilingZ, 0, 'f', 0).arg(layer.floorZ, 0, 'f', 0)});
         row->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(*layer.sectors.begin()));
         QStringList ids, bunches;
+
         for (auto id : layer.sectors) {
             ids.append(QString::number(id));
             const auto &sector = m_editor->document().sectors()[id];
             for (auto bunch : {sector.ceilingBunch, sector.floorBunch})
                 if (bunch && !bunches.contains(QString::number(*bunch))) bunches.append(QString::number(*bunch));
         }
+
         const auto tooltip = QString("Sectors: %1\nAbove: %2\nBelow: %3\nTROR bunches: %4\nHeight range includes slopes; smaller Build Z is higher.")
             .arg(ids.join(", "), relatedLayers(layer.above), relatedLayers(layer.below), bunches.join(", "));
         row->setToolTip(0, tooltip); row->setToolTip(1, tooltip);
+
         if (layer.active) {
             active = static_cast<int>(index);
             auto font = row->font(0); font.setBold(true); row->setFont(0, font);
@@ -565,6 +597,7 @@ void PropertiesPanel::updateTexturePreview(QPushButton *preview, int tile, const
     preview->setAccessibleName(surface + " texture");
     preview->setToolTip(QString("%1 texture %2 — Click to change").arg(surface).arg(tile));
     const QImage image = m_textureBrowserWindow->textureImage(tile);
+
     if (image.isNull()) {
         preview->setText(QString("Texture %1\nUnavailable").arg(tile));
     } else {

@@ -2,7 +2,25 @@
 
 #include <QIconEngine>
 
-enum class ToolbarSymbol { DrawMode, LinesMode, VerticesMode, SectorsMode, SpritesMode, New, Open, Save, Grid, Plain, Floor, Ceiling, Move, AddSprite, Rotate, MirrorHorizontal, MirrorVertical };
+enum class ToolbarSymbol {
+    DrawMode,
+    LinesMode,
+    VerticesMode,
+    SectorsMode,
+    SpritesMode,
+    New,
+    Open,
+    Save,
+    Grid,
+    Plain,
+    Floor,
+    Ceiling,
+    Move,
+    AddSprite,
+    Rotate,
+    MirrorHorizontal,
+    MirrorVertical
+};
 
 // Draw toolbar symbols at the requested size for high-DPI screens.
 class ToolbarIconEngine final : public QIconEngine

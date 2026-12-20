@@ -41,8 +41,9 @@ int main(int argc, char *argv[])
             QFile icon(":/icons/icon-256x256.png");
             const QByteArray iconBytes = icon.open(QIODevice::ReadOnly) ? icon.readAll() : QByteArray();
             QString error;
-            if (!installAppImageDesktopEntry(appImage, dataHome, iconBytes, error))
+            if (!installAppImageDesktopEntry(appImage, dataHome, iconBytes, error)) {
                 qWarning().noquote() << "Could not add Duke Builder to the applications menu:" << error;
+            }
         }
     }
 #endif

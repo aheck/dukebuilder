@@ -138,8 +138,10 @@ public:
     void clear();
     [[nodiscard]] std::set<int> usedTextureTiles() const;
     bool operator==(const MapDocument &other) const;
+
     // Read a classic Build map transactionally, retaining imported topology.
     bool openMap(const QString &filename, QString &error);
+
     // Whether unrestricted planar reconstruction is safe. Drawing also supports
     // validated local edits when this is false.
     [[nodiscard]] bool supportsTopologyEditing() const { return !m_complexTopology; }
@@ -147,11 +149,15 @@ public:
     [[nodiscard]] bool addPolyline(const std::vector<QPointF> &points, bool closed,
                                    QString *error = nullptr,
                                    const std::optional<std::set<SectorId>> &editable = std::nullopt);
+
     // Include boundaries; coincident but independent sectors remain separate candidates.
     [[nodiscard]] std::vector<SectorId> sectorsAt(const QPointF &position) const;
+
     // Validate changed boundaries without rejecting unchanged imported effect loops.
     bool validateTopologyChange(const MapDocument &before, QString &error) const;
+
     [[nodiscard]] bool hasTror() const;
+
     // Preview can retain imported inverted rooms; editing/export check their heights.
     // A prior snapshot permits unchanged imported inversions during unrelated edits.
     // Connection structure and finite surface heights are always validated.
