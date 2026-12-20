@@ -1,3 +1,4 @@
+#include "gui_test_logging.h"
 #include "mapeditor.h"
 #include "mapsave.h"
 
@@ -41,6 +42,7 @@ static void require(bool value, const char *message)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    configureGuiTestPlatform();
     MapEditor editor;
     editor.resize(1000, 800);
     editor.show();

@@ -1,3 +1,4 @@
+#include "gui_test_logging.h"
 #include "propertiespanel.h"
 #include "texturebrowserwindow.h"
 
@@ -25,6 +26,7 @@ static void require(bool value, const char *message)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    configureGuiTestPlatform();
     QTemporaryDir settings;
     require(settings.isValid(), "Temporary settings directory");
     QSettings::setDefaultFormat(QSettings::IniFormat);

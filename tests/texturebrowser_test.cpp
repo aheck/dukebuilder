@@ -1,3 +1,4 @@
+#include "gui_test_logging.h"
 #include "texturebrowserwindow.h"
 #include "texturebrowserwidget.h"
 #include <QApplication>
@@ -54,6 +55,7 @@ static void archive(const QString &path, int channel, int lookupId)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    configureGuiTestPlatform();
     QTemporaryDir directory;
     require(directory.isValid(), "Temporary directory");
     QSettings::setDefaultFormat(QSettings::IniFormat);

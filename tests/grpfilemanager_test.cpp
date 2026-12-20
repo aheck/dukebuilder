@@ -1,3 +1,4 @@
+#include "gui_test_logging.h"
 #include "grpfilemanagerwindow.h"
 #include <libduke/grp.h>
 #include <QApplication>
@@ -111,6 +112,7 @@ static std::vector<std::pair<QString, QByteArray>> members(const QString &path)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    configureGuiTestPlatform();
     QTemporaryDir directory;
     require(directory.isValid(), "Temporary directory");
     QDir root(directory.path());
@@ -274,6 +276,17 @@ int main(int argc, char **argv)
             "Opening an archive clears edit history");
     list->setCurrentItem(list->topLevelItem(0));
     list->topLevelItem(1)->setSelected(true);
+    // This test checks menu actions and selection. Avoid Fusion painting shortcut
+    // labels with the minimal platform's pixel-only font.
+    struct MenuPaintFilter : QObject {
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            return event->type() == QEvent::Paint && qobject_cast<QMenu *>(object);
+        }
+    } menuPaintFilter;
+    if (QApplication::platformName() == QStringLiteral("minimal")) {
+        app.installEventFilter(&menuPaintFilter);
+    }
     bool contextChecked = false;
     QTimer contextTimer;
     QObject::connect(&contextTimer, &QTimer::timeout, [&] {
@@ -290,6 +303,7 @@ int main(int argc, char **argv)
     QMetaObject::invokeMethod(list, "customContextMenuRequested", Qt::DirectConnection,
                              Q_ARG(QPoint, list->visualItemRect(list->topLevelItem(0)).center()));
     contextTimer.stop();
+    app.removeEventFilter(&menuPaintFilter);
     require(contextChecked, "Context menu opened");
     // Current row can differ from the sole selected row after Ctrl-selection.
     list->clearSelection();
