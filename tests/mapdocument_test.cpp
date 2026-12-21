@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <limits>
 #include <cmath>
+#include <set>
+#include <vector>
 #include <QPainterPath>
 
 // Stop the current test even when an assertion fails in a fixture that returns a document.
@@ -33,20 +35,76 @@ bool occupied(const MapDocument &document, QPointF point)
     return false;
 }
 
-void checkSideReferences(const MapDocument &document)
+void checkDocumentConsistency(const MapDocument &document)
 {
-    for (std::size_t id = 0; id < document.sectors().size(); ++id) {
-        const auto &sector = document.sectors()[id];
-        for (std::size_t i = 0; i < sector.walls.size(); ++i) {
-            const auto &wall = document.walls()[sector.walls[i]];
-            const auto next = sector.vertices[sector.nextWallIndex(i)];
-            QVERIFY2((wall.start == sector.vertices[i] && wall.end == next)
-                         || (wall.end == sector.vertices[i] && wall.start == next),
-                     "Sector boundary must remain connected and closed");
-            const auto owner = wall.start == sector.vertices[i] ? wall.forwardSector : wall.reverseSector;
-            QVERIFY2(owner && *owner == id, "Wall side has incorrect sector number");
+    const auto &walls = document.walls();
+    const auto &sectors = document.sectors();
+    const auto vertexCount = document.vertices().size();
+
+    // Reconstruct ownership from the loops so stale or duplicate side references cannot go unnoticed.
+    struct Owners {
+        std::optional<MapDocument::SectorId> forward;
+        std::optional<MapDocument::SectorId> reverse;
+    };
+    std::vector<Owners> owners(walls.size());
+
+    for (MapDocument::SectorId id = 0; id < sectors.size(); ++id) {
+        const auto &sector = sectors[id];
+        QCOMPARE(sector.vertices.size(), sector.walls.size());
+
+        // A single loop may omit its start. Validate each range before indexing either boundary array.
+        auto starts = sector.loopStarts;
+        if (starts.empty()) {
+            starts.push_back(0);
+        }
+        QCOMPARE(starts.front(), 0u);
+        starts.push_back(sector.walls.size());
+
+        for (std::size_t loop = 1; loop < starts.size(); ++loop) {
+            const auto begin = starts[loop - 1];
+            const auto end = starts[loop];
+            QVERIFY2(end <= sector.walls.size() && begin < end, "Loop boundaries must increase within the sector");
+            QVERIFY2(end - begin >= 3, "A loop needs at least three edges");
+
+            std::set<MapDocument::VertexId> vertices;
+            for (auto i = begin; i < end; ++i) {
+                const auto wallId = sector.walls[i];
+                QVERIFY2(wallId < walls.size(), "Sector references a missing wall");
+                const auto next = i + 1 == end ? begin : i + 1;
+                QCOMPARE(sector.nextWallIndex(i), next);
+                const auto from = sector.vertices[i];
+                const auto to = sector.vertices[next];
+                QVERIFY2(from < vertexCount && to < vertexCount, "Sector references a missing vertex");
+                QVERIFY2(from != to, "A boundary edge must have distinct endpoints");
+                vertices.insert(from);
+
+                const auto &wall = walls[wallId];
+                const bool forward = wall.start == from && wall.end == to;
+                QVERIFY2(forward || (wall.start == to && wall.end == from),
+                         "Wall endpoints must follow the loop, including its closing edge");
+                auto &owner = forward ? owners[wallId].forward : owners[wallId].reverse;
+                QVERIFY2(!owner, "A wall side appears more than once in sector boundaries");
+                owner = id;
+            }
+            QVERIFY2(vertices.size() >= 3, "A loop needs at least three distinct vertices");
         }
     }
+
+    // Check both directions, including sides that no sector traversed.
+    for (MapDocument::WallId id = 0; id < walls.size(); ++id) {
+        const auto &wall = walls[id];
+        QVERIFY2(wall.start < vertexCount && wall.end < vertexCount, "Wall references a missing vertex");
+        QVERIFY2(wall.forwardSector || wall.reverseSector, "Wall has no owning sector");
+        QVERIFY2(wall.forwardSector != wall.reverseSector, "A shared wall must connect different sectors");
+        QCOMPARE(wall.forwardSector, owners[id].forward);
+        QCOMPARE(wall.reverseSector, owners[id].reverse);
+    }
+
+    for (const auto &sprite : document.sprites()) {
+        QVERIFY2(!sprite.sectorId || *sprite.sectorId < sectors.size(), "Sprite references a missing sector");
+    }
+    const auto playerSector = document.playerStart().sectorId;
+    QVERIFY2(!playerSector || *playerSector < sectors.size(), "Player start references a missing sector");
 }
 
 // Keep the top-left vertex first so tests can address walls by their original IDs.
@@ -141,7 +199,7 @@ void MapDocumentTest::testPasteSectorConnections()
              "Connect welds only the common boundary");
     // Connect retains pasted material
     QCOMPARE(connected.sectors()[1].floorTexture, 42);
-    checkSideReferences(connected);
+    checkDocumentConsistency(connected);
     QVERIFY2(connected.sectors()[0] == room.sectors()[0], "Connection retains existing boundary IDs");
     for (const auto &wall : connected.walls()) {
         if (wall.isTwoSided()) {
@@ -153,11 +211,13 @@ void MapDocumentTest::testPasteSectorConnections()
     QVERIFY2(independent.pasteSectors(fragment, {1024, 0}, error, false), "Independent adjoining paste");
     QVERIFY2(independent.walls().size() == 8 && independent.vertices().size() == 8,
              "Independent keeps touching boundaries separate");
+    checkDocumentConsistency(independent);
     auto scoped = room;
     QVERIFY2(scoped.pasteSectors(fragment, {1024, 0}, error, true, std::set<MapDocument::SectorId>{}),
              "Paste with no editable destination");
     // Connect ignores excluded destination geometry
     QCOMPARE(scoped.walls().size(), 8);
+    checkDocumentConsistency(scoped);
     auto small = createRectangularRoom(512, 512);
     auto partial = room;
     QVERIFY2(partial.pasteSectors(small, {1024, 256}, error, true), "Connect partial boundary");
@@ -169,7 +229,7 @@ void MapDocumentTest::testPasteSectorConnections()
              "Partial boundary becomes a portal");
     // Destination edge is split at both paste corners
     QCOMPARE(partial.sectors()[0].walls.size(), 6);
-    checkSideReferences(partial);
+    checkDocumentConsistency(partial);
     auto longEdge = createRectangularRoom(1024, 16384);
     auto narrow = createRectangularRoom(512, 4);
     QVERIFY2(longEdge.pasteSectors(narrow, {1024, 256}, error, true), "Connect a short span on a long edge");
@@ -179,7 +239,7 @@ void MapDocumentTest::testPasteSectorConnections()
                            })
                  == 1,
              "Connection tolerance uses map units, not edge fraction");
-    checkSideReferences(longEdge);
+    checkDocumentConsistency(longEdge);
     auto ambiguous = room;
     QVERIFY2(ambiguous.pasteSectors(room, {}, error), "Coincident destination fixture");
     const auto before = ambiguous;
@@ -187,7 +247,7 @@ void MapDocumentTest::testPasteSectorConnections()
              "Ambiguous connection fails atomically");
     QVERIFY2(ambiguous.pasteSectors(fragment, {1024, 0}, error, true, std::set<MapDocument::SectorId>{0}),
              "Isolating a destination resolves connection ambiguity");
-    checkSideReferences(ambiguous);
+    checkDocumentConsistency(ambiguous);
 }
 
 void MapDocumentTest::testSpriteSlopeEncoding()
@@ -240,6 +300,7 @@ void MapDocumentTest::testSlopedSpriteAlignmentAndTransforms()
     QVERIFY2(doc.sprites()[id].angle == 0 && doc.sprites()[id].slope() == 512, "Rotation preserves signed slope");
     const auto valid = doc;
     QVERIFY2(!doc.alignSpriteToSurface(99, true, error) && doc == valid, "Invalid alignment is atomic");
+    checkDocumentConsistency(doc);
 }
 
 void MapDocumentTest::testSpriteAlignmentAfterMovingBetweenSectors()
@@ -255,6 +316,7 @@ void MapDocumentTest::testSpriteAlignmentAfterMovingBetweenSectors()
     doc.setSpritePositions({{id, {2304, 256}}});
     QVERIFY2(doc.alignSpriteToSurface(id, true, error) && doc.sprites()[id].z == 500 && doc.sprites()[id].sectorId == 1,
              "Moved sprite aligns to the destination floor");
+    checkDocumentConsistency(doc);
     doc.setSpritePositions({{id, {1536, 256}}});
     const auto outside = doc;
     QVERIFY2(!doc.alignSpriteToSurface(id, false, error) && doc == outside,
@@ -284,7 +346,7 @@ void MapDocumentTest::testRotateAndMirrorSlopedSector()
     }
     QVERIFY2(transformed == original, "Four quarter turns restore all geometry and directional objects");
     QVERIFY2(transformed.transformSelection(targets, {512, 256}, 90, true, error), "Mirror sloped sector");
-    checkSideReferences(transformed);
+    checkDocumentConsistency(transformed);
     QVERIFY2(transformed.sprites()[0].position == QPointF(768, 128) && transformed.sprites()[0].angle == 150,
              "Mirror includes sprite position and facing");
     QVERIFY2(transformed.sectors()[0].walls.front() == original.sectors()[0].walls.front()
@@ -304,6 +366,7 @@ void MapDocumentTest::testRotateAndMirrorSlopedSector()
     partial.vertices = {0};
     QVERIFY2(!transformed.transformSelection(partial, {512, 256}, 90, false, error),
              "Partial slope transforms are rejected");
+    checkDocumentConsistency(transformed);
 }
 
 void MapDocumentTest::testMirrorConnectedSectorsAndHoles()
@@ -314,7 +377,7 @@ void MapDocumentTest::testMirrorConnectedSectorsAndHoles()
     targets.sectors = {0, 1};
     const auto original = connected;
     QVERIFY2(connected.transformSelection(targets, {1024, 512}, 0, true, error), "Mirror connected sectors");
-    checkSideReferences(connected);
+    checkDocumentConsistency(connected);
     QVERIFY2(std::count_if(connected.walls().begin(), connected.walls().end(),
                            [](const auto &w) {
                                return w.isTwoSided();
@@ -331,7 +394,7 @@ void MapDocumentTest::testMirrorConnectedSectorsAndHoles()
     QVERIFY2(holes.copySectors({0}, fragment, error), "Independent sector with hole");
     const auto ring = fragment;
     QVERIFY2(fragment.transformSelection(targets, {2048, 2048}, 90, true, error), "Mirror hole loops");
-    checkSideReferences(fragment);
+    checkDocumentConsistency(fragment);
     QVERIFY2(!occupied(fragment, {2560, 1536}), "Mirrored hole stays empty");
     QVERIFY2(fragment.transformSelection(targets, {2048, 2048}, 90, true, error) && fragment == ring,
              "Double mirror restores hole ordering");
@@ -361,12 +424,12 @@ void MapDocumentTest::testCopyAndPasteSectors()
              "Copy includes newly created sprites by location");
     QVERIFY2(fragment.sectors()[0].floorTexture == 42 && fragment.sectors()[0].floorheinum == 512,
              "Copy preserves surface properties");
-    checkSideReferences(fragment);
+    checkDocumentConsistency(fragment);
     const auto before = source;
     QVERIFY2(source.pasteSectors(fragment, {4096, 0}, error), "Paste connected fragment");
     QVERIFY2(source.sectors().size() == 4 && source.vertices().size() == 12 && source.walls().size() == 14,
              "Paste appends fresh geometry");
-    checkSideReferences(source);
+    checkDocumentConsistency(source);
     QVERIFY2(source.sprites()[1].position == QPointF(4352, 256) && source.sprites()[1].sectorId == 2
                  && source.sprites()[1].owner == 1 && source.sprites()[1].hitag == 17,
              "Pasted sprite references are remapped");
@@ -379,13 +442,14 @@ void MapDocumentTest::testCopyAndPasteSectors()
                               return w.isTwoSided();
                           }),
              "External portals become solid walls");
-    checkSideReferences(single);
+    checkDocumentConsistency(single);
     const auto settled = source;
     QVERIFY2(!source.pasteSectors(fragment, {std::numeric_limits<qreal>::quiet_NaN(), 0}, error) && source == settled,
              "Invalid paste is transactional");
     QVERIFY2(source.pasteSectors(single, {0, 0}, error), "Coincident independent sectors can be pasted");
     // Coincident paste never welds vertices
     QCOMPARE(source.vertices().size(), settled.vertices().size() + 4);
+    checkDocumentConsistency(source);
 
     auto holes = createNestedRooms(4096, 1024, 2048);
     QVERIFY2(holes.copySectors({0}, fragment, error), "Copy sector containing a hole");
@@ -393,7 +457,7 @@ void MapDocumentTest::testCopyAndPasteSectors()
     QCOMPARE(fragment.sectors()[0].loopStarts, holes.sectors()[0].loopStarts);
     QVERIFY2(holes.pasteSectors(fragment, {8192, 0}, error), "Paste sector containing a hole");
     QVERIFY2(holes.sectorsAt({9728, 1536}).empty(), "Pasted hole remains empty");
-    checkSideReferences(holes);
+    checkDocumentConsistency(holes);
 }
 
 void MapDocumentTest::testScopedEditsInOverlappingSectors()
@@ -440,7 +504,7 @@ void MapDocumentTest::testScopedEditsInOverlappingSectors()
         QVERIFY2(stacked.vertices()[v] == before.vertices()[v], "Upper vertices unchanged");
     }
     QVERIFY2(stacked.sprites()[spriteId] == before.sprites()[spriteId], "Upper sprite membership unchanged");
-    checkSideReferences(stacked);
+    checkDocumentConsistency(stacked);
     const auto split = stacked;
     QVERIFY2(!stacked.addPolyline({{100, 100}, {900, 900}, {100, 900}, {900, 100}}, true, &error,
                                   std::set<MapDocument::SectorId>{0})
@@ -463,7 +527,7 @@ void MapDocumentTest::testScopedEditsInOverlappingSectors()
     for (auto w : protectedSector.walls) {
         QVERIFY2(portal.walls()[w] == protectedWalls[w], "Portal edit preserves independent wall");
     }
-    checkSideReferences(portal);
+    checkDocumentConsistency(portal);
 }
 
 void MapDocumentTest::testAttachSectorToPartialWall()
@@ -502,7 +566,7 @@ void MapDocumentTest::testAttachSectorToPartialWall()
                          "Shared wall becomes the portal");
             }
             QVERIFY2(portals == (subdivided ? 2 : 1), "Every shared segment is two-sided");
-            checkSideReferences(attached);
+            checkDocumentConsistency(attached);
         }
     }
 }
@@ -533,6 +597,7 @@ void MapDocumentTest::testAttachedWallsInheritClosestTexture()
     }
     // All three new boundary walls inherit a texture
     QCOMPARE(inheritedWalls, 3);
+    checkDocumentConsistency(textured);
 }
 
 void MapDocumentTest::testAttachedSectorsInheritHeights()
@@ -572,7 +637,7 @@ void MapDocumentTest::testAttachedSectorsInheritHeights()
     QVERIFY2(attached.addPolyline({{4096, 0}, {5120, 0}, {5120, 1024}, {4096, 1024}}, true), "Draw detached room");
     QVERIFY2(attached.sectors()[4].floorz == 0 && attached.sectors()[4].ceilingz == -8192,
              "Detached room retains default heights");
-    checkSideReferences(attached);
+    checkDocumentConsistency(attached);
 }
 
 void MapDocumentTest::testSplitSharedWall()
@@ -588,7 +653,7 @@ void MapDocumentTest::testSplitSharedWall()
     QVERIFY2(split.splitWall(0, {512, 0}).has_value(), "Split outer wall");
     // Splitting outer loop shifts hole start
     QCOMPARE(split.sectors()[0].loopStarts, std::vector<std::size_t>({0, 5}));
-    checkSideReferences(split);
+    checkDocumentConsistency(split);
     const auto wallId = split.sectors()[1].walls.front();
     const auto wall = split.walls()[wallId];
     auto front = wall.forwardSide;
@@ -615,7 +680,7 @@ void MapDocumentTest::testSplitSharedWall()
     QVERIFY2(split.sectors()[0].walls.size() == 10 && split.sectors()[1].walls.size() == 5,
              "Shared wall split updates both sectors");
     QVERIFY2(split.sectors()[0].lotag == 17 && split.sectors()[1].floorz == 4096, "Sector properties survive splits");
-    checkSideReferences(split);
+    checkDocumentConsistency(split);
 }
 
 void MapDocumentTest::testSplitDiagonalWall()
@@ -623,7 +688,7 @@ void MapDocumentTest::testSplitDiagonalWall()
     MapDocument diagonal;
     QVERIFY2(diagonal.addPolyline({{0, 0}, {1024, 1024}, {0, 1024}}, true), "Diagonal room");
     QVERIFY2(diagonal.splitWall(0, {256, 256}).has_value(), "Split diagonal wall");
-    checkSideReferences(diagonal);
+    checkDocumentConsistency(diagonal);
 }
 
 void MapDocumentTest::testNestedSectorBoundaries()
@@ -646,9 +711,9 @@ void MapDocumentTest::testNestedSectorBoundaries()
     QVERIFY2(islands.sectors()[1].loopStarts.size() == 2 && islands.sectors()[0].loopStarts.size() == 3,
              "Nested box attaches only to its immediate parent");
     islands.setVertexPositions({{4, {90, 100}}});
-    checkSideReferences(islands);
+    checkDocumentConsistency(islands);
     islands.removeWalls({12});
-    checkSideReferences(islands);
+    checkDocumentConsistency(islands);
     QVERIFY2(islands.sectors()[0].lotag == 17 && islands.sectors()[1].floorz == -1024,
              "Deleting an island edge retains properties");
 }
@@ -704,7 +769,7 @@ void MapDocumentTest::testRemoveEachRectangleWall()
                 });
             QVERIFY2(retained == (id != deleted), "Only the selected wall's properties should disappear");
         }
-        checkSideReferences(rectangle);
+        checkDocumentConsistency(rectangle);
     }
 }
 
@@ -729,18 +794,18 @@ void MapDocumentTest::testPreserveGeometryIdsAcrossEdits()
     QVERIFY2(document.sectors()[0].lotag == 42 && document.sectors()[0].floorheinum == 256,
              "Sector properties must survive rebuilding");
     const auto neighborWalls = document.sectors()[2].walls;
-    checkSideReferences(document);
+    checkDocumentConsistency(document);
 
     document.setVertexPositions({{first.vertices[0], {120, 0}}});
     QVERIFY2(document.sectors()[0].walls == first.walls && document.sectors()[1].walls == secondWalls
                  && document.sectors()[2].walls == neighborWalls,
              "Moving a vertex must preserve numbers");
-    checkSideReferences(document);
+    checkDocumentConsistency(document);
 
     QVERIFY2(!document.addPolyline({{600, 0}, {700, 0}}, false), "Open isolated line must be rejected");
     QVERIFY2(document.sectors()[1].walls == secondWalls && document.sectors()[2].walls == neighborWalls,
              "Rejected geometry must preserve numbers");
-    checkSideReferences(document);
+    checkDocumentConsistency(document);
 
     // Moving geometry must never silently delete a sector or rebuild its neighbors.
     const auto beforeCollapse = document;
@@ -755,7 +820,7 @@ void MapDocumentTest::testPreserveGeometryIdsAcrossEdits()
     QVERIFY2(!document.validateTopologyChange(beforeCollapse, collapseError),
              "Reject collapsing a sector before committing the edit");
     document = beforeCollapse;
-    checkSideReferences(document);
+    checkDocumentConsistency(document);
 }
 
 void MapDocumentTest::testRemoveWallsAndCompactGeometry()
@@ -772,13 +837,13 @@ void MapDocumentTest::testRemoveWallsAndCompactGeometry()
     QVERIFY2(deletion.sectors()[0].lotag == 42 && deletion.sectors()[1].lotag == 77
                  && deletion.walls()[3].forwardSide.texture == 123,
              "Wall compaction must preserve unaffected sector and side properties");
-    checkSideReferences(deletion);
+    checkDocumentConsistency(deletion);
     deletion.removeWalls({2, 0, 2, 999});
     QVERIFY2(deletion.walls().size() == 4 && deletion.vertices().size() == 4,
              "Multiple deletion must deduplicate IDs and remove orphaned vertices");
     // Unaffected sector survives repeated deletion
     QCOMPARE(deletion.sectors()[0].lotag, 77);
-    checkSideReferences(deletion);
+    checkDocumentConsistency(deletion);
     deletion.removeWalls({});
     deletion.removeWalls({999});
     // Empty and invalid selections must be harmless
@@ -786,6 +851,7 @@ void MapDocumentTest::testRemoveWallsAndCompactGeometry()
     deletion.removeWalls({0, 1, 2, 3, 4});
     QVERIFY2(deletion.walls().empty() && deletion.vertices().empty() && deletion.sectors().empty(),
              "Deleting every line must clear geometry");
+    checkDocumentConsistency(deletion);
 }
 
 void MapDocumentTest::testRemoveSharedWall()
@@ -801,7 +867,7 @@ void MapDocumentTest::testRemoveSharedWall()
                               return wall.isTwoSided();
                           }),
              "Deleted portal must leave no stale two-sided references");
-    checkSideReferences(shared);
+    checkDocumentConsistency(shared);
 }
 
 void MapDocumentTest::testCollapseMultipleEdges()
@@ -813,11 +879,12 @@ void MapDocumentTest::testCollapseMultipleEdges()
     QVERIFY2(multiple.sectors().size() == 1 && multiple.walls().size() == 3 && multiple.sectors()[0].lotag == 91,
              "Adjacent selected edges collapse to a closed triangle");
     QVERIFY2(multiple.vertices()[0].position == QPointF(0, 0), "Collapse keeps the lowest-numbered endpoint");
-    checkSideReferences(multiple);
+    checkDocumentConsistency(multiple);
 
     multiple.removeWalls({0});
     QVERIFY2(multiple.sectors().empty() && multiple.walls().empty() && multiple.vertices().empty(),
              "Deleting one edge of a triangle must leave no stray line or vertices");
+    checkDocumentConsistency(multiple);
 }
 
 void MapDocumentTest::testCollapseTrianglePreservesNeighbor()
@@ -830,7 +897,7 @@ void MapDocumentTest::testCollapseTrianglePreservesNeighbor()
     QVERIFY2(adjacentTriangle.sectors().size() == 1 && adjacentTriangle.walls().size() == 3
                  && adjacentTriangle.vertices().size() == 3 && adjacentTriangle.sectors()[0].lotag == 73,
              "Collapsed triangle cleanup must preserve the neighbor's boundary");
-    checkSideReferences(adjacentTriangle);
+    checkDocumentConsistency(adjacentTriangle);
 }
 
 void MapDocumentTest::testSubdivideRaisedInnerSector()
@@ -860,7 +927,7 @@ void MapDocumentTest::testSubdivideRaisedInnerSector()
                 QVERIFY2(raised.sectors()[s].floorTexture == 123 && raised.sectors()[s].ceilingTexture == 456,
                          "Inner pieces inherit textures from the subdivided sector");
             }
-            checkSideReferences(raised);
+            checkDocumentConsistency(raised);
         }
     }
 }
@@ -884,7 +951,7 @@ void MapDocumentTest::testNestedSectorHeightInheritance()
     QVERIFY2(nestedHeights.sectors()[0].floorz == 4096 && nestedHeights.sectors()[1].floorz == 2048
                  && nestedHeights.sectors()[2].ceilingz == -12288,
              "Rebuild preserves existing heights");
-    checkSideReferences(nestedHeights);
+    checkDocumentConsistency(nestedHeights);
 
     nestedHeights.setSectorFloorZ(2, -2048);
     nestedHeights.setSectorCeilingZ(2, -6144);
@@ -898,7 +965,7 @@ void MapDocumentTest::testNestedSectorHeightInheritance()
     QVERIFY2(nestedHeights.sectors()[0].floorz == 4096 && nestedHeights.sectors()[0].ceilingz == -16384
                  && nestedHeights.sectors()[1].floorz == 2048 && nestedHeights.sectors()[1].ceilingz == -12288,
              "Deep subdivision preserves both enclosing sectors' heights");
-    checkSideReferences(nestedHeights);
+    checkDocumentConsistency(nestedHeights);
 }
 
 void MapDocumentTest::testWallTextureDensityDuringDrag()
@@ -921,6 +988,7 @@ void MapDocumentTest::testWallTextureDensityDuringDrag()
     QCOMPARE(density.walls()[0].forwardSide.xrepeat, 32);
     // Reset computes default independent of custom density
     QCOMPARE(density.defaultWallXRepeat(0), 16);
+    checkDocumentConsistency(density);
 }
 
 void MapDocumentTest::testStickSpriteToWall()
@@ -945,6 +1013,7 @@ void MapDocumentTest::testStickSpriteToWall()
              "Wall alignment preserves other sprite properties and sets sector");
     QVERIFY2(ornament.stickSpriteToWall(decoration, error) && ornament.sprites()[decoration] == attached,
              "Repeated ornament is stable");
+    checkDocumentConsistency(ornament);
     ornament.setSpritePositions({{decoration, {2000, 2000}}});
     const auto outside = ornament;
     QVERIFY2(!ornament.stickSpriteToWall(decoration, error) && ornament == outside,
@@ -965,7 +1034,7 @@ void MapDocumentTest::testStickSpriteToHoleBoundaryAndJoinInnerSector()
     QVERIFY2(holes.joinSectors({0, 1}, error).has_value() && holes.sectors().size() == 1 && holes.walls().size() == 4
                  && holes.vertices().size() == 4,
              "Join inner sector removes hole boundary and orphan vertices");
-    checkSideReferences(holes);
+    checkDocumentConsistency(holes);
 }
 
 void MapDocumentTest::testJoinAdjacentSectors()
@@ -997,10 +1066,10 @@ void MapDocumentTest::testJoinAdjacentSectors()
     QVERIFY2(joining.sectors()[0] == expected, "Join copies all source properties");
     // Join remaps sprite sector
     QCOMPARE(joining.sprites()[sp].sectorId, 0);
-    checkSideReferences(joining);
+    checkDocumentConsistency(joining);
     QVERIFY2(joining.joinSectors({0, 1}, error).has_value() && joining.sectors().size() == 1,
              "Join preserves external portal for later join");
-    checkSideReferences(joining);
+    checkDocumentConsistency(joining);
 }
 
 void MapDocumentTest::testJoinSectorsWithHoles()
@@ -1020,7 +1089,7 @@ void MapDocumentTest::testJoinSectorsWithHoles()
     QVERIFY2(ringJoin.joinSectors({0, 1}, error).has_value() && ringJoin.sectors().size() == 2
                  && ringJoin.sectors()[0].loopStarts.size() == 2,
              "Join retains unselected hole");
-    checkSideReferences(ringJoin);
+    checkDocumentConsistency(ringJoin);
 }
 
 void MapDocumentTest::testDeleteInnerSectorAndEditHole()
@@ -1046,7 +1115,7 @@ void MapDocumentTest::testDeleteInnerSectorAndEditHole()
                               return w.isTwoSided();
                           }),
              "Hole walls are solid");
-    checkSideReferences(deletion);
+    checkDocumentConsistency(deletion);
     QVERIFY2(deletion.supportsTopologyEditing(), "Void loops remain editable");
     const auto holeMap = deletion;
     auto editable = holeMap;
@@ -1063,12 +1132,12 @@ void MapDocumentTest::testDeleteInnerSectorAndEditHole()
              "Island inside void leaves surrounding void empty");
     // Island does not add redundant surrounding-sector hole
     QCOMPARE(editable.sectors()[0].loopStarts.size(), 3);
-    checkSideReferences(editable);
+    checkDocumentConsistency(editable);
     auto splitHole = holeMap;
     QVERIFY2(splitHole.addPolyline({{4096, 0}, {3500, 2048}, {4096, 4096}}, false),
              "Split surrounding room without crossing void");
     QVERIFY2(splitHole.sectors().size() == 2 && !occupied(splitHole, {2048, 2048}), "Split retains void");
-    checkSideReferences(splitHole);
+    checkDocumentConsistency(splitHole);
     auto dividedRing = holeMap;
     QVERIFY2(dividedRing.addPolyline({{0, 0}, {1024, 1024}}, false) == false, "Single bridge does not create sector");
     QVERIFY2(dividedRing == holeMap, "Rejected bridge restores complete topology and sprite membership");
@@ -1079,24 +1148,25 @@ void MapDocumentTest::testDeleteInnerSectorAndEditHole()
     QVERIFY2(dividedRing.addPolyline({{6000, 0}, {7000, 0}, {7000, 1000}, {6000, 1000}}, true),
              "Draw again after void is shared by sectors");
     QVERIFY2(!occupied(dividedRing, {2048, 2048}), "Shared void survives subsequent rebuild");
-    checkSideReferences(dividedRing);
+    checkDocumentConsistency(dividedRing);
     auto movedHole = holeMap;
     movedHole.setVertexPositions({{4, {900, 1024}}});
     QVERIFY2(movedHole.sectors().size() == 1 && !occupied(movedHole, {2048, 2048}),
              "Moving hole vertex keeps void empty");
-    checkSideReferences(movedHole);
+    checkDocumentConsistency(movedHole);
     auto deletedEdge = holeMap;
     deletedEdge.removeWalls({4});
     QVERIFY2(deletedEdge.walls().size() == 7 && deletedEdge.sectors().size() == 1,
              "Collapse hole edge without creating a sector");
     QVERIFY2(!occupied(deletedEdge, {1500, 2500}), "Collapsed hole remains empty");
-    checkSideReferences(deletedEdge);
+    checkDocumentConsistency(deletedEdge);
     const auto deletionBefore = deletion;
     QVERIFY2(!deletion.removeSectors({99}, error) && deletion == deletionBefore,
              "Invalid deletion does not mutate map");
     QVERIFY2(deletion.removeSectors({0}, error) && deletion.sectors().empty() && deletion.walls().empty()
                  && deletion.vertices().empty(),
              "Delete final sector cleans up geometry");
+    checkDocumentConsistency(deletion);
 }
 
 void MapDocumentTest::testRemoveVertices()
@@ -1109,9 +1179,9 @@ void MapDocumentTest::testRemoveVertices()
     QVERIFY2(vertexDelete.vertices().size() == 4 && vertexDelete.walls().size() == 4
                  && vertexDelete.sectors()[0].vertices.size() == 4,
              "Reconnect neighbors after deletion");
-    checkSideReferences(vertexDelete);
+    checkDocumentConsistency(vertexDelete);
     QVERIFY2(vertexDelete.removeVertices({0}, error), "Delete first vertex");
-    checkSideReferences(vertexDelete);
+    checkDocumentConsistency(vertexDelete);
     const auto before = vertexDelete;
     QVERIFY2(!vertexDelete.removeVertices({0}, error) && vertexDelete == before, "Cannot collapse triangle");
 }
@@ -1124,7 +1194,7 @@ void MapDocumentTest::testRemoveSharedWallVertex()
     QVERIFY2(inserted && portalDelete.removeVertices({*inserted}, error), "Delete shared wall midpoint");
     // Shared boundary reconnects both sectors
     QCOMPARE(portalDelete.walls().size(), 7);
-    checkSideReferences(portalDelete);
+    checkDocumentConsistency(portalDelete);
     const auto beforeJunction = portalDelete;
     QVERIFY2(!portalDelete.removeVertices({1}, error) && portalDelete == beforeJunction,
              "Reject junction transactionally");
