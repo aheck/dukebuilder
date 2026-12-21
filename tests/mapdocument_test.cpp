@@ -148,7 +148,9 @@ class MapDocumentTest : public QObject {
 private slots:
     void testPasteEmptyFragment();
     void testPasteSectorConnections();
+    void testSpriteSlopeEncoding_data();
     void testSpriteSlopeEncoding();
+    void testSpriteSlopeClampingAndAlignment();
     void testSlopedSpriteAlignmentAndTransforms();
     void testSpriteAlignmentAfterMovingBetweenSectors();
     void testTransformInvalidSelection_data();
@@ -158,8 +160,10 @@ private slots:
     void testRotateAndMirrorSlopedSector();
     void testMirrorConnectedSectorsAndHoles();
     void testCopyAndPasteSectors();
+    void testCopyInvalidSectorSelection_data();
     void testCopyInvalidSectorSelection();
     void testScopedEditsInOverlappingSectors();
+    void testAttachSectorToPartialWall_data();
     void testAttachSectorToPartialWall();
     void testAttachedWallsInheritClosestTexture();
     void testAttachedSectorsInheritHeights();
@@ -170,6 +174,7 @@ private slots:
     void testSplitDiagonalWall();
     void testNestedSectorBoundaries();
     void testDocumentEqualityAfterEdits();
+    void testRemoveEachRectangleWall_data();
     void testRemoveEachRectangleWall();
     void testPreserveGeometryIdsAcrossEdits();
     void testReverseSectorWinding();
@@ -181,6 +186,7 @@ private slots:
     void testRemoveSharedWall();
     void testCollapseMultipleEdges();
     void testCollapseTrianglePreservesNeighbor();
+    void testSubdivideRaisedInnerSector_data();
     void testSubdivideRaisedInnerSector();
     void testNestedSectorHeightInheritance();
     void testWallTextureDensityDuringDrag();
@@ -197,6 +203,8 @@ private slots:
     void testRemoveSpritesUpdatesOwners();
     void testRemoveSpritesDuplicateIds();
     void testRemoveMultipleSpritesWithForwardOwner();
+    void testRemoveSingleCorner_data();
+    void testRemoveSingleCorner();
     void testRemoveMultipleVerticesAtomically();
     void testRemoveVertices();
     void testRemoveSharedWallVertex();
@@ -284,14 +292,33 @@ void MapDocumentTest::testPasteSectorConnections()
     checkDocumentConsistency(ambiguous);
 }
 
+void MapDocumentTest::testSpriteSlopeEncoding_data()
+{
+    QTest::addColumn<int>("slope");
+    QTest::newRow("minimum") << -32768;
+    QTest::newRow("negative") << -4096;
+    QTest::newRow("minus one") << -1;
+    QTest::newRow("zero") << 0;
+    QTest::newRow("low byte") << 255;
+    QTest::newRow("positive") << 4096;
+    QTest::newRow("maximum") << 32767;
+}
+
 void MapDocumentTest::testSpriteSlopeEncoding()
+{
+    QFETCH(int, slope);
+    MapDocument::Sprite sprite;
+    sprite.cstat = 32 | 64 | 4;
+    sprite.setSlope(slope);
+    QCOMPARE(sprite.slope(), slope);
+    QCOMPARE(sprite.cstat & 68, 68);
+}
+
+void MapDocumentTest::testSpriteSlopeClampingAndAlignment()
 {
     MapDocument::Sprite sprite;
     sprite.cstat = 32 | 64 | 4;
-    for (int slope : {-32768, -4096, -1, 0, 255, 4096, 32767}) {
-        sprite.setSlope(slope);
-        QVERIFY2(sprite.slope() == slope && (sprite.cstat & 68) == 68, "Slope codec preserves signed range and flags");
-    }
+
     sprite.setSlope(90000);
     // Slope clamps upper limit
     QCOMPARE(sprite.slope(), 32767);
@@ -549,23 +576,29 @@ void MapDocumentTest::testCopyAndPasteSectors()
     checkDocumentConsistency(holes);
 }
 
+void MapDocumentTest::testCopyInvalidSectorSelection_data()
+{
+    QTest::addColumn<std::vector<MapDocument::SectorId>>("ids");
+    QTest::newRow("empty") << std::vector<MapDocument::SectorId>{};
+    // Start with a valid sector to catch a partially overwritten clipboard.
+    QTest::newRow("invalid after valid") << std::vector<MapDocument::SectorId>{0, 99};
+}
+
 void MapDocumentTest::testCopyInvalidSectorSelection()
 {
+    QFETCH(std::vector<MapDocument::SectorId>, ids);
     auto source = createAdjacentRooms();
     const auto original = source;
     auto fragment = createRectangularRoom(256, 512);
     const auto clipboard = fragment;
 
-    // Include a valid sector first to catch a partially overwritten clipboard.
-    for (const auto &ids : {std::vector<MapDocument::SectorId>{}, std::vector<MapDocument::SectorId>{0, 99}}) {
-        QString error;
-        QVERIFY(!source.copySectors(ids, fragment, error));
-        QVERIFY(!error.isEmpty());
-        QVERIFY(source == original);
-        QVERIFY(fragment == clipboard);
-        checkDocumentConsistency(source);
-        checkDocumentConsistency(fragment);
-    }
+    QString error;
+    QVERIFY(!source.copySectors(ids, fragment, error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(source == original);
+    QVERIFY(fragment == clipboard);
+    checkDocumentConsistency(source);
+    checkDocumentConsistency(fragment);
 }
 
 void MapDocumentTest::testScopedEditsInOverlappingSectors()
@@ -638,45 +671,54 @@ void MapDocumentTest::testScopedEditsInOverlappingSectors()
     checkDocumentConsistency(portal);
 }
 
+void MapDocumentTest::testAttachSectorToPartialWall_data()
+{
+    QTest::addColumn<bool>("closed");
+    QTest::addColumn<bool>("subdivided");
+    QTest::newRow("open on whole wall") << false << false;
+    QTest::newRow("open on split wall") << false << true;
+    QTest::newRow("closed on whole wall") << true << false;
+    QTest::newRow("closed on split wall") << true << true;
+}
+
 void MapDocumentTest::testAttachSectorToPartialWall()
 {
-    for (bool closed : {false, true}) {
-        for (bool subdivided : {false, true}) {
-            auto attached = createRectangularRoom();
-            attached.setSectorFloorZ(0, -4096);
-            attached.setSectorCeilingZ(0, -16384);
-            attached.setSectorLotag(0, 17);
-            if (subdivided) {
-                QVERIFY2(attached.splitWall(1, {1024, 512}).has_value(), "Subdivide attachment wall");
-            }
-            const auto before = attached;
-            QVERIFY2(!attached.addPolyline({{1024, 256}, {1536, 256}}, false),
-                     "Unfinished attachment creates no sector");
-            QVERIFY2(attached == before, "Unfinished attachment rolls back wall splits");
-            QVERIFY2(attached.addPolyline({{1024, 256}, {1536, 256}, {1536, 768}, {1024, 768}}, closed),
-                     "Attach room to two points inside the same wall");
-            // Attachment creates exactly one new room
-            QCOMPARE(attached.sectors().size(), 2);
-            // Attachment reuses shared wall segments
-            QCOMPARE(attached.walls().size(), (subdivided ? 10u : 9u));
-            // Splitting boundary preserves source properties
-            QCOMPARE(attached.sectors()[0].lotag, 17);
-            QVERIFY2(attached.sectors()[1].floorz == -4096 && attached.sectors()[1].ceilingz == -16384,
-                     "New room inherits heights at wall attachment");
-            int portals = 0;
-            for (const auto &wall : attached.walls()) {
-                if (!wall.isTwoSided()) {
-                    continue;
-                }
-                ++portals;
-                QVERIFY2(attached.vertices()[wall.start].position.x() == 1024
-                             && attached.vertices()[wall.end].position.x() == 1024,
-                         "Shared wall becomes the portal");
-            }
-            QVERIFY2(portals == (subdivided ? 2 : 1), "Every shared segment is two-sided");
-            checkDocumentConsistency(attached);
-        }
+    QFETCH(bool, closed);
+    QFETCH(bool, subdivided);
+
+    auto attached = createRectangularRoom();
+    attached.setSectorFloorZ(0, -4096);
+    attached.setSectorCeilingZ(0, -16384);
+    attached.setSectorLotag(0, 17);
+    if (subdivided) {
+        QVERIFY2(attached.splitWall(1, {1024, 512}).has_value(), "Subdivide attachment wall");
     }
+    const auto before = attached;
+    QVERIFY2(!attached.addPolyline({{1024, 256}, {1536, 256}}, false),
+             "Unfinished attachment creates no sector");
+    QVERIFY2(attached == before, "Unfinished attachment rolls back wall splits");
+    QVERIFY2(attached.addPolyline({{1024, 256}, {1536, 256}, {1536, 768}, {1024, 768}}, closed),
+             "Attach room to two points inside the same wall");
+    // Attachment creates exactly one new room
+    QCOMPARE(attached.sectors().size(), 2);
+    // Attachment reuses shared wall segments
+    QCOMPARE(attached.walls().size(), (subdivided ? 10u : 9u));
+    // Splitting boundary preserves source properties
+    QCOMPARE(attached.sectors()[0].lotag, 17);
+    QVERIFY2(attached.sectors()[1].floorz == -4096 && attached.sectors()[1].ceilingz == -16384,
+             "New room inherits heights at wall attachment");
+    int portals = 0;
+    for (const auto &wall : attached.walls()) {
+        if (!wall.isTwoSided()) {
+            continue;
+        }
+        ++portals;
+        QVERIFY2(attached.vertices()[wall.start].position.x() == 1024
+                     && attached.vertices()[wall.end].position.x() == 1024,
+                 "Shared wall becomes the portal");
+    }
+    QVERIFY2(portals == (subdivided ? 2 : 1), "Every shared segment is two-sided");
+    checkDocumentConsistency(attached);
 }
 
 void MapDocumentTest::testAttachedWallsInheritClosestTexture()
@@ -905,28 +947,36 @@ void MapDocumentTest::testDocumentEqualityAfterEdits()
     QVERIFY2(!(edited == saved), "Player start changes are tracked");
 }
 
+void MapDocumentTest::testRemoveEachRectangleWall_data()
+{
+    QTest::addColumn<MapDocument::WallId>("deleted");
+    QTest::newRow("top") << MapDocument::WallId{0};
+    QTest::newRow("right") << MapDocument::WallId{1};
+    QTest::newRow("bottom") << MapDocument::WallId{2};
+    QTest::newRow("left closing edge") << MapDocument::WallId{3};
+}
+
 void MapDocumentTest::testRemoveEachRectangleWall()
 {
-    // Every edge (including the closing edge) must remove only its own wall.
-    for (MapDocument::WallId deleted = 0; deleted < 4; ++deleted) {
-        auto rectangle = createRectangularRoom(100, 100);
-        for (MapDocument::WallId id = 0; id < 4; ++id) {
-            auto side = rectangle.walls()[id].forwardSide;
-            side.texture = 100 + id;
-            rectangle.setWallSide(id, false, side);
-        }
-        rectangle.removeWalls({deleted});
-        QVERIFY2(rectangle.walls().size() == 3 && rectangle.sectors().size() == 1,
-                 "Single rectangle edge deletion must preserve the other three walls");
-        for (MapDocument::WallId id = 0; id < 4; ++id) {
-            const bool retained =
-                std::any_of(rectangle.walls().begin(), rectangle.walls().end(), [&](const auto &wall) {
-                    return wall.forwardSide.texture == static_cast<int>(100 + id);
-                });
-            QVERIFY2(retained == (id != deleted), "Only the selected wall's properties should disappear");
-        }
-        checkDocumentConsistency(rectangle);
+    QFETCH(MapDocument::WallId, deleted);
+
+    auto rectangle = createRectangularRoom(100, 100);
+    for (MapDocument::WallId id = 0; id < 4; ++id) {
+        auto side = rectangle.walls()[id].forwardSide;
+        side.texture = 100 + id;
+        rectangle.setWallSide(id, false, side);
     }
+    rectangle.removeWalls({deleted});
+    QVERIFY2(rectangle.walls().size() == 3 && rectangle.sectors().size() == 1,
+             "Single rectangle edge deletion must preserve the other three walls");
+    for (MapDocument::WallId id = 0; id < 4; ++id) {
+        const bool retained =
+            std::any_of(rectangle.walls().begin(), rectangle.walls().end(), [&](const auto &wall) {
+                return wall.forwardSide.texture == static_cast<int>(100 + id);
+            });
+        QVERIFY2(retained == (id != deleted), "Only the selected wall's properties should disappear");
+    }
+    checkDocumentConsistency(rectangle);
 }
 
 void MapDocumentTest::testPreserveGeometryIdsAcrossEdits()
@@ -1128,36 +1178,43 @@ void MapDocumentTest::testCollapseTrianglePreservesNeighbor()
     checkDocumentConsistency(adjacentTriangle);
 }
 
+void MapDocumentTest::testSubdivideRaisedInnerSector_data()
+{
+    QTest::addColumn<std::vector<QPointF>>("points");
+    QTest::addColumn<bool>("closed");
+
+    const auto addCut = [](const char *name, std::vector<QPointF> points, bool closed) {
+        QTest::newRow(name) << points << closed;
+        std::reverse(points.begin(), points.end());
+        QTest::addRow("%s reversed", name) << points << closed;
+    };
+    addCut("diagonal", {{1024, 1024}, {3072, 3072}}, false);
+    addCut("vertical", {{2048, 1024}, {2048, 3072}}, false);
+    addCut("triangle", {{1024, 1024}, {3072, 1024}, {2048, 2048}}, true);
+}
+
 void MapDocumentTest::testSubdivideRaisedInnerSector()
 {
-    for (const auto &cut :
-         std::vector<std::pair<std::vector<QPointF>, bool>>{{{{1024, 1024}, {3072, 3072}}, false},
-                                                            {{{2048, 1024}, {2048, 3072}}, false},
-                                                            {{{1024, 1024}, {3072, 1024}, {2048, 2048}}, true}}) {
-        for (bool reverse : {false, true}) {
-            auto raised = createNestedRooms(4096, 1024, 3072);
-            raised.setSectorFloorZ(1, -2048);
-            raised.setSectorCeilingZ(1, -6144);
-            raised.setSectorFloorTexture(1, 123);
-            raised.setSectorCeilingTexture(1, 456);
-            auto points = cut.first;
-            if (reverse) {
-                std::reverse(points.begin(), points.end());
-            }
-            QVERIFY2(raised.addPolyline(points, cut.second), "Subdivide raised inner sector");
-            // Inner subdivision produces two pieces and the surrounding room
-            QCOMPARE(raised.sectors().size(), 3);
-            QVERIFY2(raised.sectors()[0].floorz == 0 && raised.sectors()[0].ceilingz == -8192,
-                     "Inner subdivision preserves surrounding room heights");
-            for (std::size_t s = 1; s < raised.sectors().size(); ++s) {
-                QVERIFY2(raised.sectors()[s].floorz == -2048 && raised.sectors()[s].ceilingz == -6144,
-                         "Both inner pieces retain the original floor and ceiling heights");
-                QVERIFY2(raised.sectors()[s].floorTexture == 123 && raised.sectors()[s].ceilingTexture == 456,
-                         "Inner pieces inherit textures from the subdivided sector");
-            }
-            checkDocumentConsistency(raised);
-        }
+    QFETCH(std::vector<QPointF>, points);
+    QFETCH(bool, closed);
+
+    auto raised = createNestedRooms(4096, 1024, 3072);
+    raised.setSectorFloorZ(1, -2048);
+    raised.setSectorCeilingZ(1, -6144);
+    raised.setSectorFloorTexture(1, 123);
+    raised.setSectorCeilingTexture(1, 456);
+    QVERIFY2(raised.addPolyline(points, closed), "Subdivide raised inner sector");
+    // Inner subdivision produces two pieces and the surrounding room
+    QCOMPARE(raised.sectors().size(), 3);
+    QVERIFY2(raised.sectors()[0].floorz == 0 && raised.sectors()[0].ceilingz == -8192,
+             "Inner subdivision preserves surrounding room heights");
+    for (std::size_t s = 1; s < raised.sectors().size(); ++s) {
+        QVERIFY2(raised.sectors()[s].floorz == -2048 && raised.sectors()[s].ceilingz == -6144,
+                 "Both inner pieces retain the original floor and ceiling heights");
+        QVERIFY2(raised.sectors()[s].floorTexture == 123 && raised.sectors()[s].ceilingTexture == 456,
+                 "Inner pieces inherit textures from the subdivided sector");
     }
+    checkDocumentConsistency(raised);
 }
 
 void MapDocumentTest::testNestedSectorHeightInheritance()
@@ -1538,6 +1595,23 @@ void MapDocumentTest::testRemoveMultipleSpritesWithForwardOwner()
     checkDocumentConsistency(document);
 }
 
+void MapDocumentTest::testRemoveSingleCorner_data()
+{
+    QTest::addColumn<MapDocument::VertexId>("id");
+    QTest::newRow("top left") << MapDocument::VertexId{0};
+    QTest::newRow("top right") << MapDocument::VertexId{1};
+}
+
+void MapDocumentTest::testRemoveSingleCorner()
+{
+    QFETCH(MapDocument::VertexId, id);
+    auto document = createRectangularRoom();
+    QString error;
+    QVERIFY2(document.removeVertices({id}, error), qPrintable(error));
+    QCOMPARE(document.vertices().size(), 3u);
+    checkDocumentConsistency(document);
+}
+
 void MapDocumentTest::testRemoveMultipleVerticesAtomically()
 {
     auto document = createRectangularRoom();
@@ -1545,12 +1619,6 @@ void MapDocumentTest::testRemoveMultipleVerticesAtomically()
     QString error;
 
     // Either corner can be removed alone, but removing both would leave only two edges.
-    for (MapDocument::VertexId id : {0, 1}) {
-        auto single = original;
-        QVERIFY2(single.removeVertices({id}, error), qPrintable(error));
-        checkDocumentConsistency(single);
-    }
-
     QVERIFY(!document.removeVertices({0, 1}, error));
     QVERIFY(!error.isEmpty());
     QVERIFY(document == original);
