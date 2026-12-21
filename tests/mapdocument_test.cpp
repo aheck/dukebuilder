@@ -55,11 +55,44 @@ void checkSideReferences(const MapDocument &document)
     }
 }
 
+// Keep the top-left vertex first so tests can address walls by their original IDs.
+MapDocument createRectangularRoom(qreal width = 1024, qreal height = 1024)
+{
+    MapDocument document;
+    require(document.addPolyline({{0, 0}, {width, 0}, {width, height}, {0, height}}, true), "Create rectangular room");
+    return document;
+}
+
+MapDocument createAdjacentRooms(qreal side = 1024)
+{
+    auto document = createRectangularRoom(side, side);
+    require(document.addPolyline({{side, 0}, {2 * side, 0}, {2 * side, side}, {side, side}}, true),
+            "Create adjacent room sharing the right wall");
+    return document;
+}
+
+MapDocument createSeparatedRooms()
+{
+    auto document = createRectangularRoom(100, 100);
+    require(document.addPolyline({{300, 0}, {400, 0}, {400, 100}, {300, 100}}, true), "Create detached room");
+    return document;
+}
+
+// Sector 1 fills the hole in sector 0. Both squares use the same bounds on X and Y.
+MapDocument createNestedRooms(qreal outerSize, qreal innerMin, qreal innerMax)
+{
+    auto document = createRectangularRoom(outerSize, outerSize);
+    require(document.addPolyline(
+                {{innerMin, innerMin}, {innerMax, innerMin}, {innerMax, innerMax}, {innerMin, innerMax}}, true),
+            "Create inner sector");
+    return document;
+}
+
 void testPasteSectorConnections()
 {
-    MapDocument room, fragment;
+    auto room = createRectangularRoom();
+    MapDocument fragment;
     QString error;
-    require(room.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Connection room");
     require(room.copySectors({0}, fragment, error), "Connection fragment");
     for (MapDocument::WallId w = 0; w < room.walls().size(); ++w) {
         auto side = room.walls()[w].forwardSide;
@@ -90,8 +123,7 @@ void testPasteSectorConnections()
     require(scoped.pasteSectors(fragment, {1024, 0}, error, true, std::set<MapDocument::SectorId>{}),
             "Paste with no editable destination");
     require(scoped.walls().size() == 8, "Connect ignores excluded destination geometry");
-    MapDocument small;
-    require(small.addPolyline({{0, 0}, {512, 0}, {512, 512}, {0, 512}}, true), "Partial-edge fragment");
+    auto small = createRectangularRoom(512, 512);
     auto partial = room;
     require(partial.pasteSectors(small, {1024, 256}, error, true), "Connect partial boundary");
     require(std::count_if(partial.walls().begin(), partial.walls().end(),
@@ -102,9 +134,8 @@ void testPasteSectorConnections()
             "Partial boundary becomes a portal");
     require(partial.sectors()[0].walls.size() == 6, "Destination edge is split at both paste corners");
     checkSideReferences(partial);
-    MapDocument longEdge, narrow;
-    require(longEdge.addPolyline({{0, 0}, {1024, 0}, {1024, 16384}, {0, 16384}}, true), "Long destination edge");
-    require(narrow.addPolyline({{0, 0}, {512, 0}, {512, 4}, {0, 4}}, true), "Short pasted edge");
+    auto longEdge = createRectangularRoom(1024, 16384);
+    auto narrow = createRectangularRoom(512, 4);
     require(longEdge.pasteSectors(narrow, {1024, 256}, error, true), "Connect a short span on a long edge");
     require(std::count_if(longEdge.walls().begin(), longEdge.walls().end(),
                           [](const auto &w) {
@@ -142,9 +173,8 @@ void testSpriteSlopeEncoding()
 
 void testSlopedSpriteAlignmentAndTransforms()
 {
-    MapDocument doc;
+    auto doc = createRectangularRoom(4096, 4096);
     QString error;
-    require(doc.addPolyline({{0, 0}, {4096, 0}, {4096, 4096}, {0, 4096}}, true), "Slope alignment room");
     const auto id = doc.addSprite({1024, 2048});
     auto sector = doc.sectors()[0];
     sector.floorstat = sector.ceilingstat = 2;
@@ -176,9 +206,8 @@ void testSlopedSpriteAlignmentAndTransforms()
 
 void testSpriteAlignmentAfterMovingBetweenSectors()
 {
-    MapDocument doc;
+    auto doc = createRectangularRoom();
     QString error;
-    require(doc.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Source room");
     require(doc.addPolyline({{2048, 0}, {3072, 0}, {3072, 1024}, {2048, 1024}}, true), "Destination room");
     doc.setSectorFloorZ(0, 100);
     doc.setSectorFloorZ(1, 500);
@@ -196,9 +225,8 @@ void testSpriteAlignmentAfterMovingBetweenSectors()
 
 void testRotateAndMirrorSlopedSector()
 {
-    MapDocument transformed;
+    auto transformed = createRectangularRoom(1024, 512);
     QString error;
-    require(transformed.addPolyline({{0, 0}, {1024, 0}, {1024, 512}, {0, 512}}, true), "Transform source");
     const auto sprite = transformed.addSprite({256, 128});
     transformed.setSpriteAngle(sprite, 30);
     transformed.setPlayerStartPosition({512, 128});
@@ -242,11 +270,8 @@ void testRotateAndMirrorSlopedSector()
 
 void testMirrorConnectedSectorsAndHoles()
 {
-    MapDocument connected;
+    auto connected = createAdjacentRooms();
     QString error;
-    require(connected.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Transform adjacent first");
-    require(connected.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true),
-            "Transform adjacent second");
     MapDocument::TransformSelection targets;
     targets.sectors = {0, 1};
     const auto original = connected;
@@ -263,9 +288,8 @@ void testMirrorConnectedSectorsAndHoles()
     targets.sectors = {0};
     require(!connected.transformSelection(targets, {512, 512}, 0, true, error) && connected == original,
             "Reject mirroring across an unselected neighbor connection");
-    MapDocument holes, fragment;
-    require(holes.addPolyline({{0, 0}, {4096, 0}, {4096, 4096}, {0, 4096}}, true), "Transform hole outer");
-    require(holes.addPolyline({{1024, 1024}, {2048, 1024}, {2048, 2048}, {1024, 2048}}, true), "Transform hole inner");
+    auto holes = createNestedRooms(4096, 1024, 2048);
+    MapDocument fragment;
     require(holes.copySectors({0}, fragment, error), "Independent sector with hole");
     const auto ring = fragment;
     require(fragment.transformSelection(targets, {2048, 2048}, 90, true, error), "Mirror hole loops");
@@ -277,10 +301,9 @@ void testMirrorConnectedSectorsAndHoles()
 
 void testCopyAndPasteSectors()
 {
-    MapDocument source, fragment;
+    auto source = createAdjacentRooms();
+    MapDocument fragment;
     QString error;
-    require(source.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Copy source room");
-    require(source.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true), "Copy adjacent room");
     auto sector = source.sectors()[0];
     sector.floorTexture = 42;
     sector.lotag = 7;
@@ -325,9 +348,7 @@ void testCopyAndPasteSectors()
     require(source.pasteSectors(single, {0, 0}, error), "Coincident independent sectors can be pasted");
     require(source.vertices().size() == settled.vertices().size() + 4, "Coincident paste never welds vertices");
 
-    MapDocument holes;
-    require(holes.addPolyline({{0, 0}, {4096, 0}, {4096, 4096}, {0, 4096}}, true), "Hole outer room");
-    require(holes.addPolyline({{1024, 1024}, {2048, 1024}, {2048, 2048}, {1024, 2048}}, true), "Hole inner room");
+    auto holes = createNestedRooms(4096, 1024, 2048);
     require(holes.copySectors({0}, fragment, error), "Copy sector containing a hole");
     require(fragment.sectors()[0].loopStarts == holes.sectors()[0].loopStarts, "Copy preserves hole loops");
     require(holes.pasteSectors(fragment, {8192, 0}, error), "Paste sector containing a hole");
@@ -387,9 +408,7 @@ void testScopedEditsInOverlappingSectors()
     require(!stacked.addPolyline(outline, true, &error, std::set<MapDocument::SectorId>{999}) && stacked == split,
             "Stale scope is rejected");
 
-    MapDocument portal;
-    require(portal.addPolyline(outline, true), "Portal source");
-    require(portal.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true), "Portal neighbor");
+    auto portal = createAdjacentRooms();
     require(portal.addPolyline(outline, true, &error, std::set<MapDocument::SectorId>{}),
             "Independent room over portal source");
     const auto protectedSector = portal.sectors()[2];
@@ -410,8 +429,7 @@ void testAttachSectorToPartialWall()
 {
     for (bool closed : {false, true}) {
         for (bool subdivided : {false, true}) {
-            MapDocument attached;
-            require(attached.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Wall attachment source");
+            auto attached = createRectangularRoom();
             attached.setSectorFloorZ(0, -4096);
             attached.setSectorCeilingZ(0, -16384);
             attached.setSectorLotag(0, 17);
@@ -447,8 +465,7 @@ void testAttachSectorToPartialWall()
 
 void testAttachedWallsInheritClosestTexture()
 {
-    MapDocument textured;
-    require(textured.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Textured attachment source");
+    auto textured = createRectangularRoom();
     for (std::size_t wall = 0; wall < textured.walls().size(); ++wall) {
         auto front = textured.walls()[wall].forwardSide;
         auto back = textured.walls()[wall].reverseSide;
@@ -474,8 +491,7 @@ void testAttachedWallsInheritClosestTexture()
 
 void testAttachedSectorsInheritHeights()
 {
-    MapDocument attached;
-    require(attached.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Attachment source");
+    auto attached = createRectangularRoom();
     attached.setSectorFloorZ(0, -4096);
     attached.setSectorCeilingZ(0, -16384);
     attached.setSectorFloorTexture(0, 123);
@@ -514,9 +530,7 @@ void testAttachedSectorsInheritHeights()
 
 void testSplitSharedWall()
 {
-    MapDocument split;
-    require(split.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Split outer room");
-    require(split.addPolyline({{256, 256}, {768, 256}, {768, 768}, {256, 768}}, true), "Split inner room");
+    auto split = createNestedRooms(1024, 256, 768);
     split.setSectorLotag(0, 17);
     split.setSectorFloorZ(1, 4096);
     const auto before = split;
@@ -566,8 +580,7 @@ void testSplitDiagonalWall()
 
 void testNestedSectorBoundaries()
 {
-    MapDocument islands;
-    require(islands.addPolyline({{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}}, true), "Outer room");
+    auto islands = createRectangularRoom(1000, 1000);
     islands.setSectorLotag(0, 17);
     require(islands.addPolyline({{100, 100}, {400, 100}, {400, 400}, {100, 400}}, true), "Inner box");
     islands.setSectorFloorZ(1, -1024);
@@ -625,9 +638,7 @@ void testRemoveEachRectangleWall()
 {
     // Every edge (including the closing edge) must remove only its own wall.
     for (MapDocument::WallId deleted = 0; deleted < 4; ++deleted) {
-        MapDocument rectangle;
-        require(rectangle.addPolyline({{0, 0}, {100, 0}, {100, 100}, {0, 100}}, true),
-                "Rectangle for individual edge deletion");
+        auto rectangle = createRectangularRoom(100, 100);
         for (MapDocument::WallId id = 0; id < 4; ++id) {
             auto side = rectangle.walls()[id].forwardSide;
             side.texture = 100 + id;
@@ -649,9 +660,7 @@ void testRemoveEachRectangleWall()
 
 void testPreserveGeometryIdsAcrossEdits()
 {
-    MapDocument document;
-    require(document.addPolyline({{0, 0}, {100, 0}, {100, 100}, {0, 100}}, true), "First sector");
-    require(document.addPolyline({{300, 0}, {400, 0}, {400, 100}, {300, 100}}, true), "Second sector");
+    auto document = createSeparatedRooms();
     auto first = document.sectors()[0];
     std::rotate(first.walls.begin(), first.walls.begin() + 1, first.walls.end());
     std::rotate(first.vertices.begin(), first.vertices.begin() + 1, first.vertices.end());
@@ -700,9 +709,7 @@ void testPreserveGeometryIdsAcrossEdits()
 
 void testRemoveWallsAndCompactGeometry()
 {
-    MapDocument deletion;
-    require(deletion.addPolyline({{0, 0}, {100, 0}, {100, 100}, {0, 100}}, true), "Deletion sector");
-    require(deletion.addPolyline({{300, 0}, {400, 0}, {400, 100}, {300, 100}}, true), "Unaffected sector");
+    auto deletion = createSeparatedRooms();
     deletion.setSectorLotag(0, 42);
     deletion.setSectorLotag(1, 77);
     auto side = deletion.walls()[4].forwardSide;
@@ -730,9 +737,7 @@ void testRemoveWallsAndCompactGeometry()
 
 void testRemoveSharedWall()
 {
-    MapDocument shared;
-    require(shared.addPolyline({{0, 0}, {100, 0}, {100, 100}, {0, 100}}, true), "Shared first sector");
-    require(shared.addPolyline({{100, 0}, {200, 0}, {200, 100}, {100, 100}}, true), "Shared second sector");
+    auto shared = createAdjacentRooms(100);
     require(shared.walls()[1].isTwoSided(), "Expected shared line");
     shared.removeWalls({1});
     require(shared.walls().size() == 6 && shared.sectors().size() == 2 && shared.sectors()[0].walls.size() == 3
@@ -782,11 +787,7 @@ void testSubdivideRaisedInnerSector()
                                                             {{{2048, 1024}, {2048, 3072}}, false},
                                                             {{{1024, 1024}, {3072, 1024}, {2048, 2048}}, true}}) {
         for (bool reverse : {false, true}) {
-            MapDocument raised;
-            require(raised.addPolyline({{0, 0}, {4096, 0}, {4096, 4096}, {0, 4096}}, true),
-                    "Raised subdivision outer room");
-            require(raised.addPolyline({{1024, 1024}, {3072, 1024}, {3072, 3072}, {1024, 3072}}, true),
-                    "Raised subdivision inner room");
+            auto raised = createNestedRooms(4096, 1024, 3072);
             raised.setSectorFloorZ(1, -2048);
             raised.setSectorCeilingZ(1, -6144);
             raised.setSectorFloorTexture(1, 123);
@@ -812,8 +813,7 @@ void testSubdivideRaisedInnerSector()
 
 void testNestedSectorHeightInheritance()
 {
-    MapDocument nestedHeights;
-    require(nestedHeights.addPolyline({{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}}, true), "Parent room");
+    auto nestedHeights = createRectangularRoom(1000, 1000);
     nestedHeights.setSectorFloorZ(0, 4096);
     nestedHeights.setSectorCeilingZ(0, -16384);
     require(nestedHeights.addPolyline({{100, 100}, {900, 100}, {900, 900}, {100, 900}}, true), "Child room");
@@ -849,8 +849,7 @@ void testNestedSectorHeightInheritance()
 
 void testWallTextureDensityDuringDrag()
 {
-    MapDocument density;
-    require(density.addPolyline({{0, 0}, {2048, 0}, {2048, 1024}, {0, 1024}}, true), "Density room");
+    auto density = createRectangularRoom(2048, 1024);
     require(density.walls()[0].forwardSide.xrepeat == 16 && density.walls()[1].forwardSide.xrepeat == 8,
             "New walls have length-based density");
     auto custom = density.walls()[0].forwardSide;
@@ -870,8 +869,7 @@ void testWallTextureDensityDuringDrag()
 
 void testStickSpriteToWall()
 {
-    MapDocument ornament;
-    require(ornament.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Ornament room");
+    auto ornament = createRectangularRoom();
     const auto decoration = ornament.addSprite({900, 512});
     auto decorationValues = ornament.sprites()[decoration];
     decorationValues.z = -2048;
@@ -900,9 +898,7 @@ void testStickSpriteToWall()
 void testStickSpriteToHoleBoundaryAndJoinInnerSector()
 {
     QString error;
-    MapDocument holes;
-    require(holes.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Outer ornament room");
-    require(holes.addPolyline({{256, 256}, {768, 256}, {768, 768}, {256, 768}}, true), "Inner ornament room");
+    auto holes = createNestedRooms(1024, 256, 768);
     const auto holeSprite = holes.addSprite({200, 512});
     holes.setSpriteAngle(holeSprite, 180);
     require(holes.stickSpriteToWall(holeSprite, error), "Ornament onto shared hole boundary");
@@ -919,9 +915,7 @@ void testStickSpriteToHoleBoundaryAndJoinInnerSector()
 void testJoinAdjacentSectors()
 {
     QString error;
-    MapDocument joining;
-    require(joining.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Join first room");
-    require(joining.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true), "Join second room");
+    auto joining = createAdjacentRooms();
     require(joining.addPolyline({{2048, 0}, {3072, 0}, {3072, 1024}, {2048, 1024}}, true), "Join third room");
     auto donor = joining.sectors()[1];
     donor.floorz = -1024;
@@ -955,8 +949,7 @@ void testJoinAdjacentSectors()
 void testJoinSectorsWithHoles()
 {
     QString error;
-    MapDocument ringJoin;
-    require(ringJoin.addPolyline({{0, 0}, {4096, 0}, {4096, 4096}, {0, 4096}}, true), "Ring join outer");
+    auto ringJoin = createRectangularRoom(4096, 4096);
     require(ringJoin.addPolyline({{512, 512}, {1024, 512}, {1024, 1024}, {512, 1024}}, true), "Ring join first hole");
     require(ringJoin.addPolyline({{2048, 2048}, {3072, 2048}, {3072, 3072}, {2048, 3072}}, true),
             "Ring join second hole");
@@ -976,10 +969,7 @@ void testJoinSectorsWithHoles()
 void testDeleteInnerSectorAndEditHole()
 {
     QString error;
-    MapDocument deletion;
-    require(deletion.addPolyline({{0, 0}, {4096, 0}, {4096, 4096}, {0, 4096}}, true), "Delete outer fixture");
-    require(deletion.addPolyline({{1024, 1024}, {3072, 1024}, {3072, 3072}, {1024, 3072}}, true),
-            "Delete inner fixture");
+    auto deletion = createNestedRooms(4096, 1024, 3072);
     const auto outerBefore = deletion.sectors()[0];
     const auto inside = deletion.addSprite({2048, 2048});
     const auto outside = deletion.addSprite({512, 512});
@@ -1070,9 +1060,7 @@ void testRemoveVertices()
 void testRemoveSharedWallVertex()
 {
     QString error;
-    MapDocument portalDelete;
-    require(portalDelete.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Portal vertex left");
-    require(portalDelete.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true), "Portal vertex right");
+    auto portalDelete = createAdjacentRooms();
     const auto inserted = portalDelete.splitWall(1, {1024, 512});
     require(inserted && portalDelete.removeVertices({*inserted}, error), "Delete shared wall midpoint");
     require(portalDelete.walls().size() == 7, "Shared boundary reconnects both sectors");
