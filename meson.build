@@ -112,11 +112,13 @@ if qt_is_static
   image_format_cpp_args += '-DDUKE_BUILDER_STATIC_JPEG_PLUGIN'
 endif
 
+qt_test = dependency('qt6', modules: ['Test'], include_type: 'system')
+mapdocument_moc = qt6_module.compile_moc(sources: 'tests/mapdocument_test.cpp')
 mapdocument_test = executable(
   'mapdocument-test',
-  ['tests/mapdocument_test.cpp', 'src/mapdocument.cpp'],
+  ['tests/mapdocument_test.cpp', 'src/mapdocument.cpp', mapdocument_moc],
   include_directories: include_directories('src'),
-  dependencies: qt_dependencies,
+  dependencies: qt_dependencies + [qt_test],
 )
 test('mapdocument', mapdocument_test)
 
@@ -321,7 +323,6 @@ walltexturealignment_test = executable('walltexturealignment-test',
 test('walltexturealignment', walltexturealignment_test)
 
 # Optional manual GPU smoke test: pass a DUKE3D.GRP path on a desktop display.
-qt_test = dependency('qt6', modules: ['Test'], include_type: 'system')
 executable('view3d-smoke',
   ['tests/view3d_smoke.cpp'] + app_sources + tutorial_resources,
   cpp_args: app_cpp_args,
