@@ -2614,13 +2614,36 @@ MapDocument::SpriteId MapDocument::addSprite(const QPointF &position)
 
 void MapDocument::removeSprites(const std::vector<SpriteId> &spriteIds)
 {
-    std::vector<SpriteId> sortedIds = spriteIds;
-    std::sort(sortedIds.begin(), sortedIds.end(), std::greater<SpriteId>());
-    sortedIds.erase(std::unique(sortedIds.begin(), sortedIds.end()), sortedIds.end());
+    if (spriteIds.empty()) {
+        return;
+    }
 
-    for (const SpriteId spriteId : sortedIds) {
-        if (spriteId < m_sprites.size()) {
-            m_sprites.erase(m_sprites.begin() + static_cast<std::ptrdiff_t>(spriteId));
+    // Mark deletions first so duplicate IDs only remove one sprite.
+    std::vector<int> spriteMap(m_sprites.size());
+    for (const auto id : spriteIds) {
+        if (id < spriteMap.size()) {
+            spriteMap[id] = -1;
+        }
+    }
+
+    // Compact in original order and record the new ID of each survivor.
+    SpriteId next = 0;
+    for (SpriteId id = 0; id < m_sprites.size(); ++id) {
+        if (spriteMap[id] == -1) {
+            continue;
+        }
+        spriteMap[id] = static_cast<int>(next);
+        if (next != id) {
+            m_sprites[next] = std::move(m_sprites[id]);
+        }
+        ++next;
+    }
+    m_sprites.resize(next);
+
+    // Owners can refer to later sprites, so the entire mapping must be ready.
+    for (auto &sprite : m_sprites) {
+        if (sprite.owner >= 0 && std::size_t(sprite.owner) < spriteMap.size()) {
+            sprite.owner = spriteMap[sprite.owner];
         }
     }
 }

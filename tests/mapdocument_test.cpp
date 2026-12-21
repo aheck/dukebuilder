@@ -175,6 +175,9 @@ private slots:
     void testJoinAdjacentSectors();
     void testJoinSectorsWithHoles();
     void testDeleteInnerSectorAndEditHole();
+    void testRemoveSpritesUpdatesOwners_data();
+    void testRemoveSpritesUpdatesOwners();
+    void testRemoveMultipleSpritesWithForwardOwner();
     void testRemoveVertices();
     void testRemoveSharedWallVertex();
 };
@@ -1167,6 +1170,57 @@ void MapDocumentTest::testDeleteInnerSectorAndEditHole()
                  && deletion.vertices().empty(),
              "Delete final sector cleans up geometry");
     checkDocumentConsistency(deletion);
+}
+
+void MapDocumentTest::testRemoveSpritesUpdatesOwners_data()
+{
+    QTest::addColumn<int>("removedId");
+    QTest::addColumn<int>("expectedOwner");
+
+    QTest::newRow("renumber surviving owner") << 0 << 0;
+    QTest::newRow("clear deleted owner") << 1 << -1;
+}
+
+void MapDocumentTest::testRemoveSpritesUpdatesOwners()
+{
+    QFETCH(int, removedId);
+    QFETCH(int, expectedOwner);
+
+    auto document = createRectangularRoom();
+    document.addSprite({128, 128});
+    const auto ownerId = document.addSprite({256, 256});
+    const auto childId = document.addSprite({512, 512});
+    auto child = document.sprites()[childId];
+    child.owner = static_cast<int>(ownerId);
+    document.setSprite(childId, child);
+
+    document.removeSprites({static_cast<MapDocument::SpriteId>(removedId)});
+
+    QCOMPARE(document.sprites().size(), 2u);
+    QCOMPARE(document.sprites()[1].position, child.position);
+    QCOMPARE(document.sprites()[1].owner, expectedOwner);
+    checkDocumentConsistency(document);
+}
+
+void MapDocumentTest::testRemoveMultipleSpritesWithForwardOwner()
+{
+    auto document = createRectangularRoom();
+    const auto childId = document.addSprite({128, 128});
+    document.addSprite({256, 256});
+    document.addSprite({384, 384});
+    const auto ownerId = document.addSprite({512, 512});
+    auto child = document.sprites()[childId];
+    child.owner = static_cast<int>(ownerId);
+    document.setSprite(childId, child);
+
+    document.removeSprites({2, 1, 2, 99});
+
+    QCOMPARE(document.sprites().size(), 2u);
+    QCOMPARE(document.sprites()[0].position, child.position);
+    QCOMPARE(document.sprites()[0].owner, 1);
+    QCOMPARE(document.sprites()[1].position, QPointF(512, 512));
+    QCOMPARE(document.sprites()[1].owner, -1);
+    checkDocumentConsistency(document);
 }
 
 void MapDocumentTest::testRemoveVertices()
