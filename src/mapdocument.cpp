@@ -59,7 +59,10 @@ bool interiorsOverlap(const QPainterPath &a, const QPainterPath &b)
 
 struct TrorPlane {
     double x = 0, y = 0, c = 0;
-    double at(const QPointF &p) const { return c + x*p.x() + y*p.y(); }
+    double at(const QPointF &p) const
+    {
+        return c + x * p.x() + y * p.y();
+    }
 };
 
 TrorPlane trorPlane(const MapDocument &d, MapDocument::SectorId id, bool floor)
@@ -127,7 +130,9 @@ void MapDocument::Sprite::setSlope(int value)
 
     value = std::clamp(value, -32768, 32767);
     const unsigned bits = static_cast<unsigned>(value) & 65535;
-    const auto byte = [](unsigned b) { return b >= 128 ? int(b) - 256 : int(b); };
+    const auto byte = [](unsigned b) {
+        return b >= 128 ? int(b) - 256 : int(b);
+    };
 
     xoffset = byte(bits & 255);
     yoffset = byte(bits >> 8);
@@ -220,9 +225,9 @@ bool MapDocument::stickSpriteToWall(SpriteId id, QString &error)
     }
 
     const auto &sprite = m_sprites[id];
-    if (!std::isfinite(sprite.angle) || !std::isfinite(sprite.position.x())
-        || !std::isfinite(sprite.position.y())) {
-        error = "The sprite has invalid coordinates or angle."; return false;
+    if (!std::isfinite(sprite.angle) || !std::isfinite(sprite.position.x()) || !std::isfinite(sprite.position.y())) {
+        error = "The sprite has invalid coordinates or angle.";
+        return false;
     }
 
     // Sector loops keep holes and overlapping imported rooms distinct.
@@ -232,17 +237,20 @@ bool MapDocument::stickSpriteToWall(SpriteId id, QString &error)
         for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
             const auto point = m_vertices[sector.vertices[i]].position;
             if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
-                if (i) { path.closeSubpath(); }
+                if (i) {
+                    path.closeSubpath();
+                }
                 path.moveTo(point);
-            } else { path.lineTo(point); }
+            } else {
+                path.lineTo(point);
+            }
         }
         path.closeSubpath();
         return path;
     };
 
     std::optional<SectorId> owner;
-    if (sprite.sectorId && *sprite.sectorId < m_sectors.size()
-        && sectorPath(m_sectors[*sprite.sectorId]).contains(sprite.position)) {
+    if (sprite.sectorId && *sprite.sectorId < m_sectors.size() && sectorPath(m_sectors[*sprite.sectorId]).contains(sprite.position)) {
         owner = sprite.sectorId;
     } else {
         for (SectorId s = 0; s < m_sectors.size(); ++s) {
@@ -262,7 +270,9 @@ bool MapDocument::stickSpriteToWall(SpriteId id, QString &error)
     }
 
     const auto &sector = m_sectors[*owner];
-    const auto cross = [](QPointF a, QPointF b) { return a.x()*b.y() - a.y()*b.x(); };
+    const auto cross = [](QPointF a, QPointF b) {
+        return a.x() * b.y() - a.y() * b.x();
+    };
     double nearest = std::numeric_limits<double>::infinity();
     QPointF hit, normal;
 
@@ -272,7 +282,7 @@ bool MapDocument::stickSpriteToWall(SpriteId id, QString &error)
         const auto edge = b-a;
         const double lengthSquared = QPointF::dotProduct(edge, edge);
 
-        if (lengthSquared < coordinateEpsilon*coordinateEpsilon) {
+        if (lengthSquared < coordinateEpsilon * coordinateEpsilon) {
             continue;
         }
 
@@ -306,8 +316,8 @@ bool MapDocument::stickSpriteToWall(SpriteId id, QString &error)
     const auto away = nearest > 0 ? delta/std::sqrt(nearest) : normal;
 
     for (double gap : {1.0, 2.0, 4.0}) {
-        for (const auto offset : {normal*gap, (normal+away)*gap}) {
-            const auto candidate = hit+offset;
+        for (const auto offset : {normal * gap, (normal + away) * gap}) {
+            const auto candidate = hit + offset;
             const QPointF position(std::round(candidate.x()), std::round(candidate.y()));
 
             if (!path.contains(position)) {
@@ -316,12 +326,12 @@ bool MapDocument::stickSpriteToWall(SpriteId id, QString &error)
 
             bool onBoundary = false;
 
-            for (std::size_t i=0; i<sector.vertices.size(); ++i) {
-                const auto a=m_vertices[sector.vertices[i]].position;
-                const auto b=m_vertices[sector.vertices[sector.nextWallIndex(i)]].position;
-                const auto edge=b-a;
+            for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
+                const auto a = m_vertices[sector.vertices[i]].position;
+                const auto b = m_vertices[sector.vertices[sector.nextWallIndex(i)]].position;
+                const auto edge = b - a;
 
-                if (std::abs(cross(edge,position-a)) < 1e-6 && QPointF::dotProduct(position-a,position-b) <= 0) {
+                if (std::abs(cross(edge, position - a)) < 1e-6 && QPointF::dotProduct(position - a, position - b) <= 0) {
                     onBoundary = true;
                     break;
                 }
@@ -410,7 +420,10 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
                                      qreal angleDegrees, bool mirror, QString &error)
 {
     error.clear();
-    const auto fail = [&](const QString &message) { error = message; return false; };
+    const auto fail = [&](const QString &message) {
+        error = message;
+        return false;
+    };
 
     if (!std::isfinite(pivot.x()) || !std::isfinite(pivot.y()) || !std::isfinite(angleDegrees)) {
         return fail("Invalid transform parameters.");
@@ -421,7 +434,9 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
     bool player = selection.playerStart;
 
     for (auto id : selection.sectors) {
-        if (id >= m_sectors.size()) return fail("Invalid sector selection.");
+        if (id >= m_sectors.size()) {
+            return fail("Invalid sector selection.");
+        }
         vertices.insert(m_sectors[id].vertices.begin(), m_sectors[id].vertices.end());
     }
 
@@ -438,7 +453,9 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
     }
 
     const auto included = [&](const auto &object) {
-        if (object.sectorId) return selection.sectors.count(*object.sectorId) != 0;
+        if (object.sectorId) {
+            return selection.sectors.count(*object.sectorId) != 0;
+        }
         const auto owners = sectorsAt(object.position);
         return owners.size() == 1 && selection.sectors.count(owners.front());
     };
@@ -466,7 +483,9 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
         const auto radians = degrees * std::acos(-1.0) / 180.0;
         const auto direction = linear.map(QPointF(std::cos(radians), std::sin(radians)));
         auto result = std::atan2(direction.y(), direction.x()) * 180.0 / std::acos(-1.0);
-        if (result < 0) result += 360;
+        if (result < 0) {
+            result += 360;
+        }
         return std::fmod(std::round(result * 1e10) / 1e10, 360.0);
     };
 
@@ -479,14 +498,18 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
 
     for (auto id : vertices) {
         const auto p = position(m_vertices[id].position);
-        if (!inBounds(p)) return fail("Transform exceeds Build map coordinate range.");
+        if (!inBounds(p)) {
+            return fail("Transform exceeds Build map coordinate range.");
+        }
         candidate.m_vertices[id].position = p;
     }
 
     std::set<SectorId> full;
     for (SectorId id = 0; id < m_sectors.size(); ++id) {
         const auto &sector = m_sectors[id];
-        const auto count = std::count_if(sector.vertices.begin(), sector.vertices.end(), [&](auto v) { return vertices.count(v); });
+        const auto count = std::count_if(sector.vertices.begin(), sector.vertices.end(), [&](auto v) {
+            return vertices.count(v);
+        });
 
         if (!count) {
             continue;
@@ -508,7 +531,9 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
         for (auto id : full) {
             auto &sector = candidate.m_sectors[id];
             auto starts = sector.loopStarts;
-            if (starts.empty()) starts.push_back(0);
+            if (starts.empty()) {
+                starts.push_back(0);
+            }
             starts.push_back(sector.walls.size());
             const auto old = sector;
             for (std::size_t loop = 0; loop + 1 < starts.size(); ++loop) {
@@ -525,9 +550,9 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
 
         for (auto id : reversed) {
             auto &wall = candidate.m_walls[id];
-            if ((wall.forwardSector && !full.count(*wall.forwardSector))
-                || (wall.reverseSector && !full.count(*wall.reverseSector)))
+            if ((wall.forwardSector && !full.count(*wall.forwardSector)) || (wall.reverseSector && !full.count(*wall.reverseSector))) {
                 return fail("Mirror the connected neighboring sectors together, or copy the selection to independent geometry first.");
+            }
             std::swap(wall.forwardSide, wall.reverseSide);
             std::swap(wall.forwardSector, wall.reverseSector);
         }
@@ -535,8 +560,11 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
         // TROR links name oriented wall sides; their targets must follow the swap.
         for (auto &wall : candidate.m_walls) {
             for (auto *side : {&wall.forwardSide, &wall.reverseSide}) {
-                for (auto *link : {&side->upLink, &side->downLink})
-                    if (*link && reversed.count((*link)->wall)) (*link)->reversed = !(*link)->reversed;
+                for (auto *link : {&side->upLink, &side->downLink}) {
+                    if (*link && reversed.count((*link)->wall)) {
+                        (*link)->reversed = !(*link)->reversed;
+                    }
+                }
             }
         }
     }
@@ -547,14 +575,20 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
         sprite.angle = angle(sprite.angle);
         // Reflection reverses the local across-sprite axis; the slope direction
         // follows the transformed angle and retains its signed inclination.
-        if (mirror && sprite.floorAligned()) sprite.cstat ^= 4;
-        if (!inBounds(sprite.position)) return fail("Transform exceeds Build map coordinate range.");
+        if (mirror && sprite.floorAligned()) {
+            sprite.cstat ^= 4;
+        }
+        if (!inBounds(sprite.position)) {
+            return fail("Transform exceeds Build map coordinate range.");
+        }
     }
 
     if (player) {
         candidate.m_playerStart.position = position(m_playerStart.position);
         candidate.m_playerStart.angle = angle(m_playerStart.angle);
-        if (!inBounds(candidate.m_playerStart.position)) return fail("Transform exceeds Build map coordinate range.");
+        if (!inBounds(candidate.m_playerStart.position)) {
+            return fail("Transform exceeds Build map coordinate range.");
+        }
     }
 
     if (!candidate.validateTopologyChange(*this, error)) {
@@ -566,19 +600,24 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
 
     for (SectorId id = 0; id < m_sectors.size(); ++id) {
         changed[id] = std::any_of(m_sectors[id].vertices.begin(), m_sectors[id].vertices.end(),
-                                 [&](auto v) { return vertices.count(v); });
+                                  [&](auto v) {
+                                      return vertices.count(v);
+                                  });
         oldShapes.push_back(sectorShape(*this, m_sectors[id]));
         newShapes.push_back(sectorShape(candidate, candidate.m_sectors[id]));
     }
 
     for (SectorId a = 0; a < m_sectors.size(); ++a) {
-        if (!changed[a]) continue;
+        if (!changed[a]) {
+            continue;
+        }
         for (SectorId b = 0; b < m_sectors.size(); ++b) {
-            if (a == b || (changed[b] && b < a)) continue;
-            if (newShapes[a].boundingRect().intersects(newShapes[b].boundingRect())
-                && interiorsOverlap(newShapes[a], newShapes[b])
-                && !interiorsOverlap(oldShapes[a], oldShapes[b]))
+            if (a == b || (changed[b] && b < a)) {
+                continue;
+            }
+            if (newShapes[a].boundingRect().intersects(newShapes[b].boundingRect()) && interiorsOverlap(newShapes[a], newShapes[b]) && !interiorsOverlap(oldShapes[a], oldShapes[b])) {
                 return fail("Transform would overlap previously separate sector interiors.");
+            }
         }
     }
 
@@ -586,7 +625,9 @@ bool MapDocument::transformSelection(const TransformSelection &selection, QPoint
     for (SectorId id = 0; id < m_sectors.size(); ++id) {
         const auto &sector = candidate.m_sectors[id];
 
-        if (std::none_of(sector.vertices.begin(), sector.vertices.end(), [&](auto v) { return vertices.count(v); })) {
+        if (std::none_of(sector.vertices.begin(), sector.vertices.end(), [&](auto v) {
+                return vertices.count(v);
+            })) {
             continue;
         }
 
@@ -618,7 +659,10 @@ bool MapDocument::validateTopologyChange(const MapDocument &before, QString &err
         return false;
     }
 
-    const auto fail = [&](const QString &why) { error = why; return false; };
+    const auto fail = [&](const QString &why) {
+        error = why;
+        return false;
+    };
 
     for (SectorId s = 0; s < m_sectors.size(); ++s) {
         const auto &sector = m_sectors[s];
@@ -649,9 +693,13 @@ bool MapDocument::validateTopologyChange(const MapDocument &before, QString &err
         }
 
         const auto sameBoundary = [&](const Sector &old) {
-            if (old.vertices.size() != points.size() || old.loopStarts != sector.loopStarts) { return false; }
+            if (old.vertices.size() != points.size() || old.loopStarts != sector.loopStarts) {
+                return false;
+            }
             for (std::size_t i = 0; i < points.size(); ++i) {
-                if (before.m_vertices[old.vertices[i]].position != points[i]) { return false; }
+                if (before.m_vertices[old.vertices[i]].position != points[i]) {
+                    return false;
+                }
             }
             return true;
         };
@@ -686,7 +734,7 @@ bool MapDocument::validateTopologyChange(const MapDocument &before, QString &err
 
             for (auto i = first; i < last; ++i) {
                 const auto a = points[i], b = points[sector.nextWallIndex(i)];
-                if (!std::isfinite(a.x()) || !std::isfinite(a.y()) || QLineF(a,b).length() < coordinateEpsilon) {
+                if (!std::isfinite(a.x()) || !std::isfinite(a.y()) || QLineF(a, b).length() < coordinateEpsilon) {
                     return fail("The edit would create an invalid or zero-length wall.");
                 }
                 area += a.x()*b.y() - b.x()*a.y();
@@ -710,7 +758,7 @@ bool MapDocument::validateTopologyChange(const MapDocument &before, QString &err
                 QPointF intersection;
                 const bool adjacent = sector.nextWallIndex(i) == j || sector.nextWallIndex(j) == i;
 
-                if (QLineF(a,b).intersects(QLineF(c,d), &intersection) == QLineF::BoundedIntersection && !adjacent) {
+                if (QLineF(a, b).intersects(QLineF(c, d), &intersection) == QLineF::BoundedIntersection && !adjacent) {
                     return fail("The edit would make a sector boundary cross itself or another of its loops.");
                 }
 
@@ -720,7 +768,7 @@ bool MapDocument::validateTopologyChange(const MapDocument &before, QString &err
                         && QPointF::dotProduct(p-x,p-y) < -coordinateEpsilon;
                 };
 
-                if (inside(c,a,b) || inside(d,a,b) || inside(a,c,d) || inside(b,c,d)) {
+                if (inside(c, a, b) || inside(d, a, b) || inside(a, c, d) || inside(b, c, d)) {
                     return fail("The edit would make walls within a sector overlap.");
                 }
             }
@@ -770,8 +818,12 @@ bool MapDocument::addPolyline(const std::vector<QPointF> &points, bool closed, Q
     }
 
     if (editable || m_complexTopology) {
-        if (editable && std::any_of(editable->begin(), editable->end(), [this](auto id) { return id >= m_sectors.size(); })) {
-            if (error) { *error = "The editing scope is stale. Choose the sectors again."; }
+        if (editable && std::any_of(editable->begin(), editable->end(), [this](auto id) {
+                return id >= m_sectors.size();
+            })) {
+            if (error) {
+                *error = "The editing scope is stale. Choose the sectors again.";
+            }
             return false;
         }
 
@@ -806,17 +858,22 @@ bool MapDocument::addPolyline(const std::vector<QPointF> &points, bool closed, Q
                 std::vector<std::pair<qreal, QPointF>> intersections{{0, a}};
 
                 for (const auto &wall : m_walls) {
-                    if (!wallInScope(wall)) { continue; }
+                    if (!wallInScope(wall)) {
+                        continue;
+                    }
                     QPointF hit;
 
-                    if (QLineF(a,b).intersects(QLineF(m_vertices[wall.start].position,
-                        m_vertices[wall.end].position), &hit) == QLineF::BoundedIntersection
-                        && QLineF(hit,a).length() > coordinateEpsilon && QLineF(hit,b).length() > coordinateEpsilon) {
-                        intersections.emplace_back(QLineF(a,hit).length(), hit);
+                    if (QLineF(a, b).intersects(QLineF(m_vertices[wall.start].position,
+                                                       m_vertices[wall.end].position),
+                                                &hit) == QLineF::BoundedIntersection &&
+                        QLineF(hit, a).length() > coordinateEpsilon && QLineF(hit, b).length() > coordinateEpsilon) {
+                        intersections.emplace_back(QLineF(a, hit).length(), hit);
                     }
                 }
 
-                std::sort(intersections.begin(), intersections.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+                std::sort(intersections.begin(), intersections.end(), [](const auto &a, const auto &b) {
+                    return a.first < b.first;
+                });
 
                 for (const auto &[distance, point] : intersections) {
                     Q_UNUSED(distance);
@@ -917,8 +974,7 @@ bool MapDocument::addPolyline(const std::vector<QPointF> &points, bool closed, Q
             const QPointF offset = m_vertices[vertex].position - a;
             const qreal distance = QPointF::dotProduct(offset, delta) / length;
 
-            if (distance > coordinateEpsilon && distance < length - coordinateEpsilon
-                && std::abs(offset.x() * delta.y() - offset.y() * delta.x()) / length <= coordinateEpsilon) {
+            if (distance > coordinateEpsilon && distance < length - coordinateEpsilon && std::abs(offset.x() * delta.y() - offset.y() * delta.x()) / length <= coordinateEpsilon) {
                 along.emplace_back(distance, vertex);
             }
         }
@@ -954,10 +1010,10 @@ bool MapDocument::addPolyline(const std::vector<QPointF> &points, bool closed, Q
         // already inherited their containing sector's heights in rebuildSectors.
         for (auto &sector : m_sectors) {
             const bool survived = std::any_of(attachmentSectors.begin(), attachmentSectors.end(),
-                [&](const Sector &old) {
-                    return std::is_permutation(sector.walls.begin(), sector.walls.end(),
-                                               old.walls.begin(), old.walls.end());
-                });
+                                              [&](const Sector &old) {
+                                                  return std::is_permutation(sector.walls.begin(), sector.walls.end(),
+                                                                             old.walls.begin(), old.walls.end());
+                                              });
 
             if (survived) {
                 continue;
@@ -967,19 +1023,25 @@ bool MapDocument::addPolyline(const std::vector<QPointF> &points, bool closed, Q
             const Sector *source = nullptr;
             bool subdivided = false;
             for (const auto vertex : vertexIds) {
-                if (std::find(sector.vertices.begin(), sector.vertices.end(), vertex) == sector.vertices.end())
+                if (std::find(sector.vertices.begin(), sector.vertices.end(), vertex) == sector.vertices.end()) {
                     continue;
+                }
                 for (const auto &candidate : attachmentSectors) {
-                    if (std::find(candidate.vertices.begin(), candidate.vertices.end(), vertex) == candidate.vertices.end())
+                    if (std::find(candidate.vertices.begin(), candidate.vertices.end(), vertex) == candidate.vertices.end()) {
                         continue;
-                    if (!source) source = &candidate;
+                    }
+                    if (!source) {
+                        source = &candidate;
+                    }
                     if (interiorsOverlap(shape, sectorShape(*this, candidate))) {
                         source = &candidate;
                         subdivided = true;
                         break;
                     }
                 }
-                if (subdivided) break;
+                if (subdivided) {
+                    break;
+                }
             }
 
             if (source) {
@@ -1047,7 +1109,9 @@ bool MapDocument::addScopedPolyline(const std::vector<QPointF> &points, bool clo
                                     const std::optional<std::set<SectorId>> &editable)
 {
     const auto fail = [&](const QString &message) {
-        if (error) *error = message;
+        if (error) {
+            *error = message;
+        }
         return false;
     };
 
@@ -1099,24 +1163,17 @@ bool MapDocument::addScopedPolyline(const std::vector<QPointF> &points, bool clo
             const auto p = points[j], q = points[(j + 1) % points.size()];
             QPointF intersection;
             const bool adjacent = j == i + 1 || (closed && i == 0 && j + 1 == segmentCount);
-            if ((!adjacent && (QLineF(a, b).intersects(QLineF(p, q), &intersection)
-                                  == QLineF::BoundedIntersection
-                              || onSegment(p, a, b) || onSegment(q, a, b)))
-                || (onSegment(p, a, b) && p != a && p != b)
-                || (onSegment(q, a, b) && q != a && q != b)
-                || (onSegment(a, p, q) && a != p && a != q)
-                || (onSegment(b, p, q) && b != p && b != q)
-                || (a == q && b == p))
+            if ((!adjacent && (QLineF(a, b).intersects(QLineF(p, q), &intersection) == QLineF::BoundedIntersection || onSegment(p, a, b) || onSegment(q, a, b))) || (onSegment(p, a, b) && p != a && p != b) || (onSegment(q, a, b) && q != a && q != b) || (onSegment(a, p, q) && a != p && a != q) || (onSegment(b, p, q) && b != p && b != q) || (a == q && b == p)) {
 
                 return fail("Drawing must not cross or retrace itself.");
+            }
         }
     }
 
     // Include every touched boundary, including collinear edges and endpoints.
     // The face builder requires explicit vertices at intersections.
     for (const auto &wall : m_walls) {
-        if (editable && !(wall.forwardSector && editable->count(*wall.forwardSector))
-            && !(wall.reverseSector && editable->count(*wall.reverseSector))) {
+        if (editable && !(wall.forwardSector && editable->count(*wall.forwardSector)) && !(wall.reverseSector && editable->count(*wall.reverseSector))) {
             continue;
         }
 
@@ -1129,7 +1186,9 @@ bool MapDocument::addScopedPolyline(const std::vector<QPointF> &points, bool clo
             const bool touches = crosses || onSegment(p, a, b) || onSegment(q, a, b)
                 || onSegment(a, p, q) || onSegment(b, p, q);
 
-            if (!touches) continue;
+            if (!touches) {
+                continue;
+            }
 
             if (!wall.forwardSector && !wall.reverseSector) {
                 return fail("Drawing touches an unsupported loose wall.");
@@ -1143,14 +1202,10 @@ bool MapDocument::addScopedPolyline(const std::vector<QPointF> &points, bool clo
                 affected[*wall.reverseSector] = true;
             }
 
-            if ((crosses && ((intersection != a && intersection != b)
-                             || (intersection != p && intersection != q)))
-                || (onSegment(p, a, b) && p != a && p != b)
-                || (onSegment(q, a, b) && q != a && q != b)
-                || (onSegment(a, p, q) && a != p && a != q)
-                || (onSegment(b, p, q) && b != p && b != q))
+            if ((crosses && ((intersection != a && intersection != b) || (intersection != p && intersection != q))) || (onSegment(p, a, b) && p != a && p != b) || (onSegment(q, a, b) && q != a && q != b) || (onSegment(a, p, q) && a != p && a != q) || (onSegment(b, p, q) && b != p && b != q)) {
 
                 return fail("Drawing crosses an existing wall. Insert vertices at the intersections first.");
+            }
         }
     }
 
@@ -1279,10 +1334,7 @@ bool MapDocument::addScopedPolyline(const std::vector<QPointF> &points, bool clo
                 continue;
             }
 
-            if ((((source.floorstat & 2) && source.floorheinum)
-                 || ((source.ceilingstat & 2) && source.ceilingheinum)
-                 || ((source.floorstat | source.ceilingstat) & 64))
-                && sector.walls.front() != source.walls.front()) {
+            if ((((source.floorstat & 2) && source.floorheinum) || ((source.ceilingstat & 2) && source.ceilingheinum) || ((source.floorstat | source.ceilingstat) & 64)) && sector.walls.front() != source.walls.front()) {
                 return fail("This split would change a slope or texture alignment's first wall.");
             }
 
@@ -1344,22 +1396,30 @@ bool MapDocument::addScopedPolyline(const std::vector<QPointF> &points, bool clo
         wall.end = vertexIds[wall.end];
         const auto restoreSide = [&](std::optional<SectorId> &side, std::optional<SectorId> old) {
             if (old && !affected[*old]) {
-                if (side) return false;
+                if (side) {
+                    return false;
+                }
                 side = old;
-            } else if (side) side = resultIds[*side];
+            } else if (side) {
+                side = resultIds[*side];
+            }
             return true;
         };
         const Wall old = w < before.m_walls.size() ? m_walls[wallIds[w]] : Wall{};
-        if (!restoreSide(wall.forwardSector, old.forwardSector)
-            || !restoreSide(wall.reverseSector, old.reverseSector))
+        if (!restoreSide(wall.forwardSector, old.forwardSector) || !restoreSide(wall.reverseSector, old.reverseSector)) {
             return fail("Drawing would replace a neighboring sector's portal.");
+        }
         candidate.m_walls[wallIds[w]] = wall;
     }
 
     for (SectorId s = 0; s < local.m_sectors.size(); ++s) {
         auto sector = local.m_sectors[s];
-        for (auto &v : sector.vertices) v = vertexIds[v];
-        for (auto &w : sector.walls) w = wallIds[w];
+        for (auto &v : sector.vertices) {
+            v = vertexIds[v];
+        }
+        for (auto &w : sector.walls) {
+            w = wallIds[w];
+        }
         candidate.m_sectors[resultIds[s]] = std::move(sector);
     }
 
@@ -1405,10 +1465,7 @@ std::optional<MapDocument::VertexId> MapDocument::splitWall(WallId wallId, const
     const auto delta = b-a, offset = position-a;
     const double length = QLineF(a,b).length();
 
-    if (!std::isfinite(position.x()) || !std::isfinite(position.y()) || length <= coordinateEpsilon
-        || QPointF::dotProduct(offset,delta) <= coordinateEpsilon*length
-        || QPointF::dotProduct(position-b,delta) >= -coordinateEpsilon*length
-        || std::abs(offset.x()*delta.y()-offset.y()*delta.x()) > coordinateEpsilon*length) {
+    if (!std::isfinite(position.x()) || !std::isfinite(position.y()) || length <= coordinateEpsilon || QPointF::dotProduct(offset, delta) <= coordinateEpsilon * length || QPointF::dotProduct(position - b, delta) >= -coordinateEpsilon * length || std::abs(offset.x() * delta.y() - offset.y() * delta.x()) > coordinateEpsilon * length) {
         return std::nullopt;
     }
 
@@ -1499,8 +1556,7 @@ std::optional<MapDocument::VertexId> MapDocument::splitWallSingle(WallId wallId,
     const QPointF offset = position - start;
     const qreal distance = QPointF::dotProduct(offset, delta) / length;
 
-    if (distance <= coordinateEpsilon || distance >= length - coordinateEpsilon
-        || std::abs(offset.x() * delta.y() - offset.y() * delta.x()) / length > coordinateEpsilon) {
+    if (distance <= coordinateEpsilon || distance >= length - coordinateEpsilon || std::abs(offset.x() * delta.y() - offset.y() * delta.x()) / length > coordinateEpsilon) {
         return std::nullopt;
     }
 
@@ -1582,8 +1638,7 @@ std::optional<MapDocument::SectorId> MapDocument::joinSectors(
         for (WallId w = 0; w < m_walls.size(); ++w) {
             const auto &wall = m_walls[w];
 
-            if (!wall.isTwoSided() || !selected.count(*wall.forwardSector)
-                || !selected.count(*wall.reverseSector)) {
+            if (!wall.isTwoSided() || !selected.count(*wall.forwardSector) || !selected.count(*wall.reverseSector)) {
                 continue;
             }
 
@@ -1599,7 +1654,10 @@ std::optional<MapDocument::SectorId> MapDocument::joinSectors(
         return fail("Selected sectors must be connected by shared walls.");
     }
 
-    struct Edge { WallId wall; VertexId start, end; };
+    struct Edge {
+        WallId wall;
+        VertexId start, end;
+    };
     std::vector<Edge> edges;
     std::map<VertexId, std::size_t> outgoing;
     std::set<VertexId> incoming;
@@ -1677,9 +1735,7 @@ std::optional<MapDocument::SectorId> MapDocument::joinSectors(
 
     if (first != loops[0].end()) {
         std::rotate(loops[0].begin(), first, loops[0].end());
-    } else if (((joined.floorstat & 2) && joined.floorheinum != 0)
-               || ((joined.ceilingstat & 2) && joined.ceilingheinum != 0)
-               || ((joined.floorstat | joined.ceilingstat) & 64)) {
+    } else if (((joined.floorstat & 2) && joined.floorheinum != 0) || ((joined.ceilingstat & 2) && joined.ceilingheinum != 0) || ((joined.floorstat | joined.ceilingstat) & 64)) {
         return fail("The join would remove the source sector's first wall. Choose a surviving outer first wall before joining slopes or relatively aligned textures.");
     }
 
@@ -1760,11 +1816,15 @@ std::optional<MapDocument::SectorId> MapDocument::joinSectors(
     }
 
     for (auto &sector : candidate.m_sectors) {
-        for (auto &wall : sector.walls) { wall = wallMap[wall]; }
+        for (auto &wall : sector.walls) {
+            wall = wallMap[wall];
+        }
     }
 
     for (auto &sprite : candidate.m_sprites) {
-        if (sprite.sectorId) { sprite.sectorId = sectorMap[*sprite.sectorId]; }
+        if (sprite.sectorId) {
+            sprite.sectorId = sectorMap[*sprite.sectorId];
+        }
     }
 
     if (candidate.m_playerStart.sectorId) {
@@ -1912,7 +1972,9 @@ bool MapDocument::removeSectors(const std::vector<SectorId> &ids, QString &error
     for (SpriteId s = 0; s < m_sprites.size(); ++s) {
         auto sprite = m_sprites[s];
         auto owner = ownerAt(sprite.position, sprite.sectorId);
-        if (owner && removed.count(*owner)) { continue; }
+        if (owner && removed.count(*owner)) {
+            continue;
+        }
         sprite.sectorId = owner ? sectorMap[*owner] : std::nullopt;
         spriteMap[s] = static_cast<int>(candidate.m_sprites.size());
         candidate.m_sprites.push_back(sprite);
@@ -1928,13 +1990,18 @@ bool MapDocument::removeSectors(const std::vector<SectorId> &ids, QString &error
     candidate.m_playerStart.sectorId = playerOwner ? sectorMap[*playerOwner] : std::nullopt;
     std::vector<bool> usedVertex(m_vertices.size());
 
-    for (const auto &wall : candidate.m_walls) { usedVertex[wall.start] = usedVertex[wall.end] = true; }
+    for (const auto &wall : candidate.m_walls) {
+        usedVertex[wall.start] = usedVertex[wall.end] = true;
+    }
 
     std::vector<VertexId> vertexMap(m_vertices.size());
     candidate.m_vertices.clear();
 
     for (VertexId v = 0; v < m_vertices.size(); ++v) {
-        if (usedVertex[v]) { vertexMap[v] = candidate.m_vertices.size(); candidate.m_vertices.push_back(m_vertices[v]); }
+        if (usedVertex[v]) {
+            vertexMap[v] = candidate.m_vertices.size();
+            candidate.m_vertices.push_back(m_vertices[v]);
+        }
     }
 
     for (auto &wall : candidate.m_walls) {
@@ -2041,8 +2108,7 @@ bool MapDocument::removeVertices(const std::vector<VertexId> &ids, QString &erro
             }
 
             if ((index == 0 || prev == 0) &&
-                ((((sector.floorstat & 2) && sector.floorheinum) || ((sector.ceilingstat & 2) && sector.ceilingheinum))
-                 || ((sector.floorstat | sector.ceilingstat) & 64))) {
+                ((((sector.floorstat & 2) && sector.floorheinum) || ((sector.ceilingstat & 2) && sector.ceilingheinum)) || ((sector.floorstat | sector.ceilingstat) & 64))) {
                 error = "This would change the first wall used by a slope or relative texture alignment.";
                 return false;
             }
@@ -2121,12 +2187,15 @@ bool MapDocument::removeVertices(const std::vector<VertexId> &ids, QString &erro
                 loopStart = i+1; area = 0;
             }
 
-            for (std::size_t j = i+1; j < sector.vertices.size(); ++j) {
-                if (next == j || sector.nextWallIndex(j) == i) { continue; }
+            for (std::size_t j = i + 1; j < sector.vertices.size(); ++j) {
+                if (next == j || sector.nextWallIndex(j) == i) {
+                    continue;
+                }
                 const auto c = candidate.m_vertices[sector.vertices[j]].position;
                 const auto d = candidate.m_vertices[sector.vertices[sector.nextWallIndex(j)]].position;
-                if (QLineF(a,b).intersects(QLineF(c,d),nullptr) == QLineF::BoundedIntersection) {
-                    error = "Deleting these vertices would intersect another boundary."; return false;
+                if (QLineF(a, b).intersects(QLineF(c, d), nullptr) == QLineF::BoundedIntersection) {
+                    error = "Deleting these vertices would intersect another boundary.";
+                    return false;
                 }
             }
         }
@@ -2179,7 +2248,9 @@ void MapDocument::removeWalls(const std::vector<WallId> &wallIds)
     // Choosing an existing endpoint keeps the result on the original grid and
     // makes multi-selection independent of selection order.
     std::vector<VertexId> roots(m_vertices.size());
-    for (VertexId id = 0; id < roots.size(); ++id) roots[id] = id;
+    for (VertexId id = 0; id < roots.size(); ++id) {
+        roots[id] = id;
+    }
     const auto root = [&](VertexId id) {
         while (roots[id] != id) {
             id = roots[id];
@@ -2214,10 +2285,9 @@ void MapDocument::removeWalls(const std::vector<WallId> &wallIds)
         }
 
         const auto duplicate = std::find_if(remainingWalls.begin(), remainingWalls.end(),
-            [&](const Wall &other) {
-                return (other.start == wall.start && other.end == wall.end)
-                    || (other.start == wall.end && other.end == wall.start);
-            });
+                                            [&](const Wall &other) {
+                                                return (other.start == wall.start && other.end == wall.end) || (other.start == wall.end && other.end == wall.start);
+                                            });
 
         if (duplicate != remainingWalls.end()) {
             wallMapping[id] = duplicate - remainingWalls.begin();
@@ -2269,23 +2339,23 @@ void MapDocument::removeWalls(const std::vector<WallId> &wallIds)
     std::vector<std::optional<SectorId>> sectorMapping(m_sectors.size());
     SectorId oldSector = 0, nextSector = 0;
     m_sectors.erase(std::remove_if(m_sectors.begin(), m_sectors.end(),
-        [&](const Sector &sector) {
-            auto walls = sector.walls;
-            std::sort(walls.begin(), walls.end());
-            const bool collapsed = walls.size() < 3
-                || std::adjacent_find(walls.begin(), walls.end()) != walls.end();
+                                   [&](const Sector &sector) {
+                                       auto walls = sector.walls;
+                                       std::sort(walls.begin(), walls.end());
+                                       const bool collapsed = walls.size() < 3 || std::adjacent_find(walls.begin(), walls.end()) != walls.end();
 
-            if (!collapsed) {
-                sectorMapping[oldSector] = nextSector++;
-            }
+                                       if (!collapsed) {
+                                           sectorMapping[oldSector] = nextSector++;
+                                       }
 
-            ++oldSector;
-            for (WallId id : walls) {
-                (collapsed ? collapsedBoundary : survivingBoundary)[id] = true;
-            }
+                                       ++oldSector;
+                                       for (WallId id : walls) {
+                                           (collapsed ? collapsedBoundary : survivingBoundary)[id] = true;
+                                       }
 
-            return collapsed;
-        }), m_sectors.end());
+                                       return collapsed;
+                                   }),
+                    m_sectors.end());
 
     // A collapsed triangle leaves two coincident edges, deduplicated above
     // into one line. Remove that remnant unless another sector still uses it.
@@ -2398,15 +2468,21 @@ void MapDocument::setVertexPositions(
                 for (bool reversed : {false, true}) {
                     const auto &side = reversed ? wall.reverseSide : wall.forwardSide;
                     for (const auto &link : {side.upLink, side.downLink}) {
-                        if (!link || link->wall >= m_walls.size()) { continue; }
+                        if (!link || link->wall >= m_walls.size()) {
+                            continue;
+                        }
                         const auto &peer = m_walls[link->wall];
                         for (bool end : {false, true}) {
                             const auto a = (end != reversed) ? wall.end : wall.start;
                             const auto b = (end != link->reversed) ? peer.end : peer.start;
                             const auto source = resolved.find(a);
-                            if (source == resolved.end()) { continue; }
+                            if (source == resolved.end()) {
+                                continue;
+                            }
                             auto [target, inserted] = resolved.emplace(b, source->second);
-                            if (!inserted && target->second != source->second) { return; }
+                            if (!inserted && target->second != source->second) {
+                                return;
+                            }
                             progress |= inserted;
                         }
                     }
@@ -2431,7 +2507,7 @@ void MapDocument::setVertexPositions(
 
         if (oldLength > coordinateEpsilon && newLength > coordinateEpsilon) {
             const auto resized = [&](int value) {
-                if (!value || std::abs(newLength-oldLength) < coordinateEpsilon) {
+                if (!value || std::abs(newLength - oldLength) < coordinateEpsilon) {
                     return value;
                 }
 
@@ -2447,8 +2523,7 @@ void MapDocument::setVertexPositions(
     if (!m_complexTopology) {
         std::set<std::pair<qreal,qreal>> positions;
         for (const auto &vertex : m_vertices) {
-            if (!std::isfinite(vertex.position.x()) || !std::isfinite(vertex.position.y())
-                || !positions.emplace(vertex.position.x(),vertex.position.y()).second) {
+            if (!std::isfinite(vertex.position.x()) || !std::isfinite(vertex.position.y()) || !positions.emplace(vertex.position.x(), vertex.position.y()).second) {
                 m_complexTopology = true;
                 break;
             }
@@ -2461,7 +2536,10 @@ void MapDocument::setVertexPositions(
             const auto shape = sectorShape(*this, sector);
 
             for (const auto &other : shapes) {
-                if (interiorsOverlap(shape, other)) { m_complexTopology = true; break; }
+                if (interiorsOverlap(shape, other)) {
+                    m_complexTopology = true;
+                    break;
+                }
             }
 
             if (m_complexTopology) {
@@ -2815,7 +2893,9 @@ void MapDocument::rebuildSectors(std::vector<bool> voidSides)
     // Keep surviving sectors in their previous order, then append new faces.
     // Removed faces leave no gaps in the Build sector indices.
     for (auto &sector : survivingSectors) {
-        if (sector) m_sectors.push_back(std::move(*sector));
+        if (sector) {
+            m_sectors.push_back(std::move(*sector));
+        }
     }
 
     const auto firstNewSector = m_sectors.size();
@@ -2878,8 +2958,7 @@ void MapDocument::rebuildSectors(std::vector<bool> voidSides)
     for (const auto child : newFaces) {
         std::optional<SectorId> parent;
         for (SectorId id = 0; id < m_sectors.size(); ++id) {
-            if (areas[id] > areas[child] && outlines[id].contains(outlines[child])
-                && (!parent || areas[id] < areas[*parent])) {
+            if (areas[id] > areas[child] && outlines[id].contains(outlines[child]) && (!parent || areas[id] < areas[*parent])) {
                 parent = id;
             }
         }
@@ -2925,7 +3004,9 @@ void MapDocument::rebuildSectors(std::vector<bool> voidSides)
     std::vector<Sector> occupied;
 
     for (SectorId id = 0; id < m_sectors.size(); ++id) {
-        if (!voidFaces[id]) occupied.push_back(std::move(m_sectors[id]));
+        if (!voidFaces[id]) {
+            occupied.push_back(std::move(m_sectors[id]));
+        }
     }
 
     m_sectors = std::move(occupied);
@@ -2983,13 +3064,17 @@ bool MapDocument::copySectors(const std::vector<SectorId> &ids, MapDocument &fra
         result.m_sectors.push_back(m_sectors[id]);
 
         for (auto v : m_sectors[id].vertices) {
-            if (vertices.count(v)) continue;
+            if (vertices.count(v)) {
+                continue;
+            }
             vertices.emplace(v, result.m_vertices.size());
             result.m_vertices.push_back(m_vertices[v]);
         }
 
         for (auto w : m_sectors[id].walls) {
-            if (walls.count(w)) continue;
+            if (walls.count(w)) {
+                continue;
+            }
             walls.emplace(w, result.m_walls.size());
             result.m_walls.push_back(m_walls[w]);
         }
@@ -3067,7 +3152,9 @@ bool MapDocument::copySectors(const std::vector<SectorId> &ids, MapDocument &fra
             const auto candidates = sectorsAt(sprite.position);
             if (candidates.size() == 1) {
                 owner = candidates.front();
-            } else if (std::any_of(candidates.begin(), candidates.end(), [&](auto s) { return sectors.count(s); })) {
+            } else if (std::any_of(candidates.begin(), candidates.end(), [&](auto s) {
+                           return sectors.count(s);
+                       })) {
                 error = "A sprite overlaps multiple sectors without an assigned sector. Assign its sector before copying.";
                 return false;
             }
@@ -3228,7 +3315,9 @@ bool MapDocument::pasteSectors(const MapDocument &fragment, const QPointF &offse
     if (connect) {
         // Match only exposed, oppositely directed boundaries. Never rebuild
         // planar faces here: that would lose copied materials, holes and TROR.
-        const auto owner = [](const Wall &w) { return w.forwardSector ? *w.forwardSector : *w.reverseSector; };
+        const auto owner = [](const Wall &w) {
+            return w.forwardSector ? *w.forwardSector : *w.reverseSector;
+        };
         const auto eligible = [&](const Wall &w) {
             if (bool(w.forwardSector) == bool(w.reverseSector)) {
                 return false;
@@ -3249,26 +3338,40 @@ bool MapDocument::pasteSectors(const MapDocument &fragment, const QPointF &offse
 
         for (WallId a = 0; a < wallBase; ++a) {
             const auto &wa = candidate.m_walls[a];
-            if (!eligible(wa)) continue;
+            if (!eligible(wa)) {
+                continue;
+            }
             const auto p = candidate.m_vertices[wa.start].position;
             const auto q = candidate.m_vertices[wa.end].position;
             const auto d = q - p;
-            const auto length2 = QPointF::dotProduct(d,d);
-            if (length2 < 1) continue;
+            const auto length2 = QPointF::dotProduct(d, d);
+            if (length2 < 1) {
+                continue;
+            }
             for (WallId b = wallBase; b < initialWalls; ++b) {
                 const auto &wb = candidate.m_walls[b];
-                if (!eligible(wb)) continue;
+                if (!eligible(wb)) {
+                    continue;
+                }
                 const auto x = candidate.m_vertices[wb.start].position;
                 const auto y = candidate.m_vertices[wb.end].position;
-                const auto cross = [&](QPointF v) { return d.x()*v.y()-d.y()*v.x(); };
-                if (std::abs(cross(x-p)) > coordinateEpsilon || std::abs(cross(y-p)) > coordinateEpsilon) continue;
+                const auto cross = [&](QPointF v) {
+                    return d.x() * v.y() - d.y() * v.x();
+                };
+                if (std::abs(cross(x - p)) > coordinateEpsilon || std::abs(cross(y - p)) > coordinateEpsilon) {
+                    continue;
+                }
                 const auto directionA = wa.forwardSector ? d : -d;
-                const auto directionB = wb.forwardSector ? y-x : x-y;
-                if (QPointF::dotProduct(directionA,directionB) >= 0) continue;
-                const auto t0 = QPointF::dotProduct(x-p,d)/length2;
-                const auto t1 = QPointF::dotProduct(y-p,d)/length2;
-                const auto overlap = std::min(1.0, std::max(t0,t1)) - std::max(0.0, std::min(t0,t1));
-                if (overlap * std::sqrt(length2) <= coordinateEpsilon) continue;
+                const auto directionB = wb.forwardSector ? y - x : x - y;
+                if (QPointF::dotProduct(directionA, directionB) >= 0) {
+                    continue;
+                }
+                const auto t0 = QPointF::dotProduct(x - p, d) / length2;
+                const auto t1 = QPointF::dotProduct(y - p, d) / length2;
+                const auto overlap = std::min(1.0, std::max(t0, t1)) - std::max(0.0, std::min(t0, t1));
+                if (overlap * std::sqrt(length2) <= coordinateEpsilon) {
+                    continue;
+                }
                 if (linked(wa) || linked(wb)) {
                     error = "Cannot connect a TROR-linked wall. Use Independent or disconnect its vertical links first.";
                     return false;
@@ -3287,30 +3390,48 @@ bool MapDocument::pasteSectors(const MapDocument &fragment, const QPointF &offse
             WallId tail = id;
             for (auto point : points) {
                 const auto next = candidate.m_walls.size();
-                if (candidate.splitWallSingle(tail, point)) tail = next;
+                if (candidate.splitWallSingle(tail, point)) {
+                    tail = next;
+                }
             }
         }
         std::vector<WallId> walls(candidate.m_walls.size());
         std::vector<VertexId> vertices(candidate.m_vertices.size());
-        for (WallId i = 0; i < walls.size(); ++i) walls[i] = i;
-        for (VertexId i = 0; i < vertices.size(); ++i) vertices[i] = i;
-        const auto root = [&](VertexId v) { while (vertices[v] != v) v = vertices[v]; return v; };
+        for (WallId i = 0; i < walls.size(); ++i) {
+            walls[i] = i;
+        }
+        for (VertexId i = 0; i < vertices.size(); ++i) {
+            vertices[i] = i;
+        }
+        const auto root = [&](VertexId v) {
+            while (vertices[v] != v) {
+                v = vertices[v];
+            }
+            return v;
+        };
         std::set<WallId> claimed;
         for (WallId b = 0; b < walls.size(); ++b) {
             auto &wb = candidate.m_walls[b];
-            if (!eligible(wb) || owner(wb) < sectorBase) continue;
+            if (!eligible(wb) || owner(wb) < sectorBase) {
+                continue;
+            }
             std::vector<WallId> matches;
             const auto bs = wb.forwardSector ? wb.start : wb.end;
             const auto be = wb.forwardSector ? wb.end : wb.start;
             for (WallId a = 0; a < walls.size(); ++a) {
                 const auto &wa = candidate.m_walls[a];
-                if (!eligible(wa) || owner(wa) >= sectorBase) continue;
+                if (!eligible(wa) || owner(wa) >= sectorBase) {
+                    continue;
+                }
                 const auto as = wa.forwardSector ? wa.start : wa.end;
                 const auto ae = wa.forwardSector ? wa.end : wa.start;
-                if (candidate.m_vertices[as].position == candidate.m_vertices[be].position
-                    && candidate.m_vertices[ae].position == candidate.m_vertices[bs].position) matches.push_back(a);
+                if (candidate.m_vertices[as].position == candidate.m_vertices[be].position && candidate.m_vertices[ae].position == candidate.m_vertices[bs].position) {
+                    matches.push_back(a);
+                }
             }
-            if (matches.empty()) continue;
+            if (matches.empty()) {
+                continue;
+            }
             if (matches.size() != 1 || claimed.count(matches.front())) {
                 error = "Several overlapping boundaries could connect. Isolate the destination sectors or use Independent.";
                 return false;
@@ -3326,7 +3447,9 @@ bool MapDocument::pasteSectors(const MapDocument &fragment, const QPointF &offse
             // Apply matches together, so an already claimed destination remains
             // visible to ambiguity detection for subsequent copied boundaries.
             for (WallId b = 0; b < walls.size(); ++b) {
-                if (walls[b] == b) continue;
+                if (walls[b] == b) {
+                    continue;
+                }
                 auto &a = candidate.m_walls[walls[b]];
                 const auto &source = candidate.m_walls[b];
                 (a.forwardSector ? a.reverseSector : a.forwardSector) = owner(source);
@@ -3340,40 +3463,66 @@ bool MapDocument::pasteSectors(const MapDocument &fragment, const QPointF &offse
             std::vector<WallId> compact(walls.size());
             std::vector<Wall> kept;
             for (WallId w = 0; w < walls.size(); ++w) {
-                if (walls[w] != w) continue;
-                compact[w] = kept.size(); kept.push_back(candidate.m_walls[w]);
+                if (walls[w] != w) {
+                    continue;
+                }
+                compact[w] = kept.size();
+                kept.push_back(candidate.m_walls[w]);
             }
-            for (WallId w = 0; w < walls.size(); ++w) compact[w] = compact[walls[w]];
+            for (WallId w = 0; w < walls.size(); ++w) {
+                compact[w] = compact[walls[w]];
+            }
             for (auto &w : kept) {
-                w.start = root(w.start); w.end = root(w.end);
-                for (auto *side : {&w.forwardSide, &w.reverseSide})
-                    for (auto *link : {&side->upLink, &side->downLink})
-                        if (*link) (*link)->wall = compact[(*link)->wall];
+                w.start = root(w.start);
+                w.end = root(w.end);
+                for (auto *side : {&w.forwardSide, &w.reverseSide}) {
+                    for (auto *link : {&side->upLink, &side->downLink}) {
+                        if (*link) {
+                            (*link)->wall = compact[(*link)->wall];
+                        }
+                    }
+                }
             }
             for (auto &s : candidate.m_sectors) {
-                for (auto &w : s.walls) w = compact[w];
-                for (auto &v : s.vertices) v = root(v);
+                for (auto &w : s.walls) {
+                    w = compact[w];
+                }
+                for (auto &v : s.vertices) {
+                    v = root(v);
+                }
             }
             candidate.m_walls = std::move(kept);
             // Keep surviving vertex IDs in their original order. Reordering every
             // vertex would unnecessarily change unrelated sector identities.
             std::set<VertexId> used;
-            for (const auto &w : candidate.m_walls) { used.insert(w.start); used.insert(w.end); }
+            for (const auto &w : candidate.m_walls) {
+                used.insert(w.start);
+                used.insert(w.end);
+            }
             std::vector<VertexId> vertexMap(candidate.m_vertices.size());
             std::vector<Vertex> keptVertices;
             for (auto v : used) {
                 vertexMap[v] = keptVertices.size();
                 keptVertices.push_back(candidate.m_vertices[v]);
             }
-            for (auto &w : candidate.m_walls) { w.start = vertexMap[w.start]; w.end = vertexMap[w.end]; }
-            for (auto &s : candidate.m_sectors) for (auto &v : s.vertices) v = vertexMap[v];
+            for (auto &w : candidate.m_walls) {
+                w.start = vertexMap[w.start];
+                w.end = vertexMap[w.end];
+            }
+            for (auto &s : candidate.m_sectors) {
+                for (auto &v : s.vertices) {
+                    v = vertexMap[v];
+                }
+            }
             candidate.m_vertices = std::move(keptVertices);
         }
     }
 
     // Independent geometry must never be welded by a later planar rebuild.
     candidate.m_complexTopology = true;
-    if (!candidate.validateTopologyChange(*this, error)) return false;
+    if (!candidate.validateTopologyChange(*this, error)) {
+        return false;
+    }
     *this = std::move(candidate);
     return true;
 }
@@ -3381,11 +3530,15 @@ bool MapDocument::pasteSectors(const MapDocument &fragment, const QPointF &offse
 bool MapDocument::hasTror() const
 {
     for (const auto &s : m_sectors) {
-        if (s.ceilingBunch || s.floorBunch) { return true; }
+        if (s.ceilingBunch || s.floorBunch) {
+            return true;
+        }
     }
 
     for (const auto &w : m_walls) {
-        if (w.forwardSide.upLink || w.forwardSide.downLink || w.reverseSide.upLink || w.reverseSide.downLink) { return true; }
+        if (w.forwardSide.upLink || w.forwardSide.downLink || w.reverseSide.upLink || w.reverseSide.downLink) {
+            return true;
+        }
     }
 
     return false;
@@ -3398,27 +3551,46 @@ bool MapDocument::validateTror(QString &error, bool checkRoomHeights, const MapD
         return true;
     }
 
-    const auto fail = [&](const QString &why) { error = why; return false; };
-    std::array<std::array<int,2>,256> members{};
+    const auto fail = [&](const QString &why) {
+        error = why;
+        return false;
+    };
+    std::array<std::array<int, 2>, 256> members{};
 
     for (SectorId id = 0; id < m_sectors.size(); ++id) {
         const auto &s = m_sectors[id];
-        if ((s.floorstat | s.ceilingstat) & 1024) { return fail("TROR marker bits are managed by the connection tools, not surface flags."); }
-        if (s.vertices.size() != s.walls.size() || s.vertices.empty()) { return fail("Invalid TROR sector boundary."); }
+        if ((s.floorstat | s.ceilingstat) & 1024) {
+            return fail("TROR marker bits are managed by the connection tools, not surface flags.");
+        }
+        if (s.vertices.size() != s.walls.size() || s.vertices.empty()) {
+            return fail("Invalid TROR sector boundary.");
+        }
         for (auto v : s.vertices) {
-            if (v >= m_vertices.size()) { return fail("Invalid TROR vertex reference."); }
+            if (v >= m_vertices.size()) {
+                return fail("Invalid TROR vertex reference.");
+            }
         }
         for (auto w : s.walls) {
-            if (w >= m_walls.size()) { return fail("Invalid TROR wall reference."); }
+            if (w >= m_walls.size()) {
+                return fail("Invalid TROR wall reference.");
+            }
         }
         for (std::size_t i = 0; i < s.vertices.size(); ++i) {
-            if (s.nextWallIndex(i) >= s.vertices.size()) { return fail("Invalid TROR boundary loop."); }
+            if (s.nextWallIndex(i) >= s.vertices.size()) {
+                return fail("Invalid TROR boundary loop.");
+            }
         }
-        if (s.floorBunch && s.floorBunch == s.ceilingBunch) { return fail("A sector cannot belong to both sides of the same TROR bunch."); }
+        if (s.floorBunch && s.floorBunch == s.ceilingBunch) {
+            return fail("A sector cannot belong to both sides of the same TROR bunch.");
+        }
         for (bool floor : {false, true}) {
             const auto &bunch = floor ? s.floorBunch : s.ceilingBunch;
-            if (!bunch) { continue; }
-            if (*bunch < 0 || *bunch > 255) { return fail("TROR bunch IDs must be between 0 and 255."); }
+            if (!bunch) {
+                continue;
+            }
+            if (*bunch < 0 || *bunch > 255) {
+                return fail("TROR bunch IDs must be between 0 and 255.");
+            }
             if ((floor ? s.floorxpanning : s.ceilingxpanning) != 0) {
                 return fail("X panning is unavailable on connected TROR surfaces in version 9.");
             }
@@ -3427,15 +3599,13 @@ bool MapDocument::validateTror(QString &error, bool checkRoomHeights, const MapD
         if (s.floorBunch || s.ceilingBunch) {
             const bool unchangedRoom = before && id < before->sectors().size() && [&] {
                 const auto &old = before->sectors()[id];
-                if (s.vertices != old.vertices || s.loopStarts != old.loopStarts
-                    || s.floorBunch != old.floorBunch || s.ceilingBunch != old.ceilingBunch
-                    || s.floorz != old.floorz || s.ceilingz != old.ceilingz
-                    || s.floorheinum != old.floorheinum || s.ceilingheinum != old.ceilingheinum
-                    || ((s.floorstat ^ old.floorstat) & 2)
-                    || ((s.ceilingstat ^ old.ceilingstat) & 2)) { return false; }
+                if (s.vertices != old.vertices || s.loopStarts != old.loopStarts || s.floorBunch != old.floorBunch || s.ceilingBunch != old.ceilingBunch || s.floorz != old.floorz || s.ceilingz != old.ceilingz || s.floorheinum != old.floorheinum || s.ceilingheinum != old.ceilingheinum || ((s.floorstat ^ old.floorstat) & 2) || ((s.ceilingstat ^ old.ceilingstat) & 2)) {
+                    return false;
+                }
                 for (auto v : s.vertices) {
-                    if (v >= before->vertices().size()
-                        || m_vertices[v].position != before->vertices()[v].position) { return false; }
+                    if (v >= before->vertices().size() || m_vertices[v].position != before->vertices()[v].position) {
+                        return false;
+                    }
                 }
                 return true;
             }();
@@ -3449,15 +3619,21 @@ bool MapDocument::validateTror(QString &error, bool checkRoomHeights, const MapD
         }
     }
     for (const auto &member : members) {
-        if ((member[0] == 0) != (member[1] == 0)) { return fail("TROR bunch is missing its opposite surface."); }
+        if ((member[0] == 0) != (member[1] == 0)) {
+            return fail("TROR bunch is missing its opposite surface.");
+        }
     }
     for (WallId w = 0; w < m_walls.size(); ++w) {
         const auto &wall = m_walls[w];
-        if (wall.start >= m_vertices.size() || wall.end >= m_vertices.size()) { return fail("Invalid TROR wall vertices."); }
+        if (wall.start >= m_vertices.size() || wall.end >= m_vertices.size()) {
+            return fail("Invalid TROR wall vertices.");
+        }
         for (bool reversed : {false, true}) {
             const auto &side = reversed ? wall.reverseSide : wall.forwardSide;
             const auto owner = reversed ? wall.reverseSector : wall.forwardSector;
-            if (side.cstat & 3072) { return fail("TROR wall marker bits are managed by the connection tools, not wall flags."); }
+            if (side.cstat & 3072) {
+                return fail("TROR wall marker bits are managed by the connection tools, not wall flags.");
+            }
             if ((side.upLink && side.lotag != 0) || (side.downLink && side.extra != -1)) {
                 return fail("Upper TROR wall lotag and lower TROR wall extra are reserved for connections in version 9.");
             }
@@ -3468,30 +3644,37 @@ bool MapDocument::validateTror(QString &error, bool checkRoomHeights, const MapD
                         const auto &s = m_sectors[*owner];
                         const auto bunch = floor ? s.floorBunch : s.ceilingBunch;
                         const auto neighbor = reversed ? wall.forwardSector : wall.reverseSector;
-                        if (bunch && (!neighbor || *neighbor >= m_sectors.size()
-                            || (floor ? m_sectors[*neighbor].floorBunch : m_sectors[*neighbor].ceilingBunch) != bunch)) {
+                        if (bunch && (!neighbor || *neighbor >= m_sectors.size() || (floor ? m_sectors[*neighbor].floorBunch : m_sectors[*neighbor].ceilingBunch) != bunch)) {
                             return fail("A TROR bunch boundary is missing a vertical wall link.");
                         }
                     }
                     continue;
                 }
-                if (!owner || *owner >= m_sectors.size() || link->wall >= m_walls.size()) { return fail("TROR wall link has an invalid owner or target."); }
+                if (!owner || *owner >= m_sectors.size() || link->wall >= m_walls.size()) {
+                    return fail("TROR wall link has an invalid owner or target.");
+                }
                 const auto &peer = m_walls[link->wall];
-                if (peer.start >= m_vertices.size() || peer.end >= m_vertices.size()) { return fail("Invalid TROR peer vertices."); }
+                if (peer.start >= m_vertices.size() || peer.end >= m_vertices.size()) {
+                    return fail("Invalid TROR peer vertices.");
+                }
                 const auto peerOwner = link->reversed ? peer.reverseSector : peer.forwardSector;
                 const auto &peerSide = link->reversed ? peer.reverseSide : peer.forwardSide;
                 const auto &back = floor ? peerSide.upLink : peerSide.downLink;
-                if (!peerOwner || *peerOwner >= m_sectors.size() || !back || !(*back == WallSideRef{w,reversed})) {
+                if (!peerOwner || *peerOwner >= m_sectors.size() || !back || !(*back == WallSideRef{w, reversed})) {
                     return fail("TROR wall links must be reciprocal.");
                 }
                 const auto &s = m_sectors[*owner], &t = m_sectors[*peerOwner];
                 const auto bunch = floor ? s.floorBunch : s.ceilingBunch;
-                if (!bunch || bunch != (floor ? t.ceilingBunch : t.floorBunch)) { return fail("TROR wall links have incompatible bunches."); }
+                if (!bunch || bunch != (floor ? t.ceilingBunch : t.floorBunch)) {
+                    return fail("TROR wall links have incompatible bunches.");
+                }
                 for (bool end : {false, true}) {
                     const auto a = m_vertices[(end != reversed) ? wall.end : wall.start].position;
                     const auto b = m_vertices[(end != link->reversed) ? peer.end : peer.start].position;
-                    if (QLineF(a,b).length() > coordinateEpsilon) { return fail("Linked TROR boundaries must move and split together."); }
-                    if (std::abs(trorPlane(*this,*owner,floor).at(a)-trorPlane(*this,*peerOwner,!floor).at(b)) > 0.01) {
+                    if (QLineF(a, b).length() > coordinateEpsilon) {
+                        return fail("Linked TROR boundaries must move and split together.");
+                    }
+                    if (std::abs(trorPlane(*this, *owner, floor).at(a) - trorPlane(*this, *peerOwner, !floor).at(b)) > 0.01) {
                         return fail("Connected TROR planes must have matching heights and slopes. This slope cannot be represented by both first-wall directions.");
                     }
                 }
@@ -3509,13 +3692,16 @@ void MapDocument::propagateTrorPlane(SectorId id, bool floor)
 {
     const auto &source = m_sectors[id];
     const auto bunch = floor ? source.floorBunch : source.ceilingBunch;
-    if (!bunch || source.vertices.size() < 2) { return; }
+    if (!bunch || source.vertices.size() < 2) {
+        return;
+    }
     const auto plane = trorPlane(*this, id, floor);
     for (SectorId s = 0; s < m_sectors.size(); ++s) {
         for (bool f : {false, true}) {
             auto &target = m_sectors[s];
-            if ((s == id && f == floor) || (f ? target.floorBunch : target.ceilingBunch) != bunch
-                || target.vertices.size() < 2) { continue; }
+            if ((s == id && f == floor) || (f ? target.floorBunch : target.ceilingBunch) != bunch || target.vertices.size() < 2) {
+                continue;
+            }
             const auto a = m_vertices[target.vertices[0]].position;
             const auto delta = m_vertices[target.vertices[target.nextWallIndex(0)]].position-a;
             const auto length = std::hypot(delta.x(), delta.y());
@@ -3603,31 +3789,43 @@ bool MapDocument::connectTror(SectorId upper, SectorId lower, QString &error)
         const auto end = m_vertices[a.vertices[a.nextWallIndex(i)]].position;
         bool found = false;
         for (std::size_t j = 0; j < b.walls.size(); ++j) {
-            if (used.count(b.walls[j])) { continue; }
-            if (QLineF(start,m_vertices[b.vertices[j]].position).length() > coordinateEpsilon
-                || QLineF(end,m_vertices[b.vertices[b.nextWallIndex(j)]].position).length() > coordinateEpsilon) { continue; }
-            if (std::abs(trorPlane(*this,upper,true).at(start)-trorPlane(*this,lower,false).at(start)) > 0.01
-                || std::abs(trorPlane(*this,upper,true).at(end)-trorPlane(*this,lower,false).at(end)) > 0.01) {
+            if (used.count(b.walls[j])) {
+                continue;
+            }
+            if (QLineF(start, m_vertices[b.vertices[j]].position).length() > coordinateEpsilon || QLineF(end, m_vertices[b.vertices[b.nextWallIndex(j)]].position).length() > coordinateEpsilon) {
+                continue;
+            }
+            if (std::abs(trorPlane(*this, upper, true).at(start) - trorPlane(*this, lower, false).at(start)) > 0.01 || std::abs(trorPlane(*this, upper, true).at(end) - trorPlane(*this, lower, false).at(end)) > 0.01) {
                 return fail("Move the upper floor and lower ceiling to the same plane before joining.");
             }
             pairs.push_back({{a.walls[i], m_walls[a.walls[i]].start != a.vertices[i]},
                              {b.walls[j], m_walls[b.walls[j]].start != b.vertices[j]}});
             used.insert(b.walls[j]); found = true; break;
         }
-        if (!found) { return fail("TROR joining requires identical directed boundary edges, including holes."); }
+        if (!found) {
+            return fail("TROR joining requires identical directed boundary edges, including holes.");
+        }
     }
     std::set<int> bunches;
     for (const auto &s : m_sectors) {
-        if (s.ceilingBunch) { bunches.insert(*s.ceilingBunch); }
-        if (s.floorBunch) { bunches.insert(*s.floorBunch); }
+        if (s.ceilingBunch) {
+            bunches.insert(*s.ceilingBunch);
+        }
+        if (s.floorBunch) {
+            bunches.insert(*s.floorBunch);
+        }
     }
     int bunch = 0;
-    while (bunches.count(bunch)) { ++bunch; }
-    if (bunch >= 256) { return fail("Version 9's limit of 256 TROR bunches has been reached."); }
+    while (bunches.count(bunch)) {
+        ++bunch;
+    }
+    if (bunch >= 256) {
+        return fail("Version 9's limit of 256 TROR bunches has been reached.");
+    }
     auto candidate = *this;
     candidate.m_sectors[upper].floorBunch = candidate.m_sectors[lower].ceilingBunch = bunch;
     candidate.m_sectors[upper].floorxpanning = candidate.m_sectors[lower].ceilingxpanning = 0;
-    for (const auto &[up,down] : pairs) {
+    for (const auto &[up, down] : pairs) {
         auto &u = candidate.m_walls[up.wall], &d = candidate.m_walls[down.wall];
         (up.reversed ? u.reverseSide : u.forwardSide).downLink = down;
         (down.reversed ? d.reverseSide : d.forwardSide).upLink = up;
@@ -3635,7 +3833,9 @@ bool MapDocument::connectTror(SectorId upper, SectorId lower, QString &error)
         (down.reversed ? d.reverseSide : d.forwardSide).lotag = 0;
     }
     candidate.m_complexTopology = true;
-    if (!candidate.validateTopologyChange(*this,error)) { return false; }
+    if (!candidate.validateTopologyChange(*this, error)) {
+        return false;
+    }
     *this = std::move(candidate);
     return true;
 }
@@ -3668,7 +3868,9 @@ std::optional<MapDocument::SectorId> MapDocument::extendTror(SectorId id, bool f
     const auto resolveMember = [&](auto &member) {
         if (!member.sectorId) {
             const auto owners = sectorsAt(member.position);
-            if (owners.size() == 1) { member.sectorId = owners.front(); }
+            if (owners.size() == 1) {
+                member.sectorId = owners.front();
+            }
         }
     };
 
@@ -3711,7 +3913,7 @@ std::optional<MapDocument::SectorId> MapDocument::extendTror(SectorId id, bool f
         return std::nullopt;
     }
 
-    if (!candidate.validateTopologyChange(*this,error)) {
+    if (!candidate.validateTopologyChange(*this, error)) {
         return std::nullopt;
     }
 
