@@ -70,53 +70,59 @@ const QColor hoverColor(80, 210, 255);
 const QColor selectedColor(255, 110, 92);
 const QColor sectorColor(50, 116, 158, 38);
 
-std::optional<MapDocument::SectorId> sectorAtPosition(
-    const MapDocument &document, const QPointF &position,
-    const std::optional<std::set<MapDocument::SectorId>> &scope = std::nullopt)
+std::optional<MapDocument::SectorId>
+sectorAtPosition(const MapDocument &document, const QPointF &position,
+                 const std::optional<std::set<MapDocument::SectorId>> &scope = std::nullopt)
 {
     std::optional<MapDocument::SectorId> found;
     for (MapDocument::SectorId id = 0; id < document.sectors().size(); ++id) {
-        if (scope && !scope->count(id)) { continue; }
+        if (scope && !scope->count(id)) {
+            continue;
+        }
         const auto &sector = document.sectors()[id];
         QPainterPath path;
         path.setFillRule(Qt::OddEvenFill);
         for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
             const QPointF point = document.vertices()[sector.vertices[i]].position;
-            if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i)
-                              != sector.loopStarts.end()) {
+            if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
                 path.moveTo(point);
             } else {
                 path.lineTo(point);
             }
-            if (sector.nextWallIndex(i) <= i) path.closeSubpath();
+            if (sector.nextWallIndex(i) <= i) {
+                path.closeSubpath();
+            }
         }
-        if (!path.contains(position)) continue;
-        if (found) return std::nullopt;
+        if (!path.contains(position)) {
+            continue;
+        }
+        if (found) {
+            return std::nullopt;
+        }
         found = id;
     }
     return found;
 }
 
-qreal sectorFloorZAt(const MapDocument &document, MapDocument::SectorId id,
-                     const QPointF &position, bool floor = true)
+qreal sectorFloorZAt(const MapDocument &document, MapDocument::SectorId id, const QPointF &position, bool floor = true)
 {
     const auto &sector = document.sectors()[id];
     qreal z = floor ? sector.floorz : sector.ceilingz;
-    if (((floor ? sector.floorstat : sector.ceilingstat) & 2) == 0 || sector.vertices.empty()) return z;
+    if (((floor ? sector.floorstat : sector.ceilingstat) & 2) == 0 || sector.vertices.empty()) {
+        return z;
+    }
     const QPointF a = document.vertices()[sector.vertices[0]].position;
     const QPointF b = document.vertices()[sector.vertices[sector.nextWallIndex(0)]].position;
     const QPointF delta = b - a;
     const qreal length = std::hypot(delta.x(), delta.y());
     if (length > 0.0) {
         z += (floor ? sector.floorheinum : sector.ceilingheinum)
-            * (delta.x() * (position.y() - a.y()) - delta.y() * (position.x() - a.x()))
-            / (length * 256.0);
+             * (delta.x() * (position.y() - a.y()) - delta.y() * (position.x() - a.x())) / (length * 256.0);
     }
     return z;
 }
 
-class LineLengthItem final : public QGraphicsSimpleTextItem
-{
+class LineLengthItem final : public QGraphicsSimpleTextItem {
 public:
     explicit LineLengthItem(QGraphicsItem *parent) : QGraphicsSimpleTextItem(parent)
     {
@@ -141,16 +147,14 @@ QPen cosmeticPen(const QColor &color, qreal width)
     return pen;
 }
 
-class OutlineRubberBandStyle final : public QProxyStyle
-{
+class OutlineRubberBandStyle final : public QProxyStyle {
 public:
-    OutlineRubberBandStyle()
-        : QProxyStyle()
+    OutlineRubberBandStyle() : QProxyStyle()
     {
     }
 
-    void drawControl(ControlElement element, const QStyleOption *option,
-                     QPainter *painter, const QWidget *widget = nullptr) const override
+    void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
+                     const QWidget *widget = nullptr) const override
     {
         if (element != CE_RubberBand) {
             QProxyStyle::drawControl(element, option, painter, widget);
@@ -165,8 +169,7 @@ public:
     }
 };
 
-class WallSideMarker final : public QGraphicsItem
-{
+class WallSideMarker final : public QGraphicsItem {
 public:
     explicit WallSideMarker(QGraphicsItem *parent) : QGraphicsItem(parent)
     {
@@ -174,7 +177,10 @@ public:
         setZValue(2.0);
     }
 
-    QRectF boundingRect() const override { return {-14.0, -14.0, 28.0, 28.0}; }
+    QRectF boundingRect() const override
+    {
+        return {-14.0, -14.0, 28.0, 28.0};
+    }
 
     void setDirection(const QPointF &direction)
     {
@@ -184,13 +190,17 @@ public:
 
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
     {
-        if (!scene() || scene()->views().isEmpty()) return;
+        if (!scene() || scene()->views().isEmpty()) {
+            return;
+        }
         // The marker stays pixel-sized, but its direction must follow the view's
         // transform just like the wall does.
         const QTransform transform = parentItem()->deviceTransform(scene()->views().front()->viewportTransform());
         const QPointF direction = transform.map(m_direction) - transform.map(QPointF());
         const qreal length = std::hypot(direction.x(), direction.y());
-        if (length == 0.0) return;
+        if (length == 0.0) {
+            return;
+        }
         painter->setPen(cosmeticPen(selectedColor, 2.0));
         painter->drawLine(QPointF(), direction / length * 12.0);
     }
@@ -199,12 +209,9 @@ private:
     QPointF m_direction;
 };
 
-class WallItem final : public QGraphicsLineItem
-{
+class WallItem final : public QGraphicsLineItem {
 public:
-    WallItem(const QLineF &line, bool twoSided)
-        : QGraphicsLineItem(line)
-        , m_twoSided(twoSided)
+    WallItem(const QLineF &line, bool twoSided) : QGraphicsLineItem(line), m_twoSided(twoSided)
     {
         // Scene geometry is immutable: edits replace items in rebuildScene().
         // Qt asks for bounds frequently while panning and hit-testing, so do
@@ -239,7 +246,9 @@ public:
 
     void setFirstWallHighlighted(bool highlighted)
     {
-        if (m_firstWallHighlighted == highlighted) return;
+        if (m_firstWallHighlighted == highlighted) {
+            return;
+        }
         m_firstWallHighlighted = highlighted;
         update();
     }
@@ -247,22 +256,32 @@ public:
     void setEditingSide(bool reversed)
     {
         const QPointF normal(-line().dy(), line().dx());
-        const QPointF tick = line().length() > 0.0
-            ? normal / line().length() * (reversed ? -12.0 : 12.0) : QPointF();
+        const QPointF tick = line().length() > 0.0 ? normal / line().length() * (reversed ? -12.0 : 12.0) : QPointF();
         m_sideMarker->setDirection(tick);
         m_sideMarker->setVisible(isSelected());
         update();
     }
 
-    QGraphicsItem *sideMarker() const { return m_sideMarker; }
+    QGraphicsItem *sideMarker() const
+    {
+        return m_sideMarker;
+    }
 
-    QPainterPath shape() const override { return m_hitShape; }
-    QRectF boundingRect() const override { return m_bounds; }
+    QPainterPath shape() const override
+    {
+        return m_hitShape;
+    }
+    QRectF boundingRect() const override
+    {
+        return m_bounds;
+    }
 
 protected:
     QVariant itemChange(GraphicsItemChange change, const QVariant &value) override
     {
-        if (change == ItemSelectedHasChanged) m_sideMarker->setVisible(value.toBool());
+        if (change == ItemSelectedHasChanged) {
+            m_sideMarker->setVisible(value.toBool());
+        }
         return QGraphicsLineItem::itemChange(change, value);
     }
 
@@ -282,12 +301,11 @@ protected:
 
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
     {
-        const QColor baseColor = m_firstWallHighlighted ? QColor(180, 120, 255)
-            : (m_twoSided ? twoSidedWallColor : wallColor);
+        const QColor baseColor =
+            m_firstWallHighlighted ? QColor(180, 120, 255) : (m_twoSided ? twoSidedWallColor : wallColor);
         const QColor color = isSelected() ? selectedColor : (m_hovered ? hoverColor : baseColor);
         painter->setPen(cosmeticPen(color, (m_hovered || isSelected() || m_firstWallHighlighted) ? 3.0 : 1.6));
         painter->drawLine(line());
-
     }
 
 private:
@@ -299,14 +317,12 @@ private:
     bool m_hovered = false;
 };
 
-class VertexItem final : public QGraphicsEllipseItem
-{
+class VertexItem final : public QGraphicsEllipseItem {
 public:
     explicit VertexItem(QCache<QString, QPixmap> &paintCache)
-        : QGraphicsEllipseItem(-hoveredVertexRadiusPixels, -hoveredVertexRadiusPixels,
-                               hoveredVertexRadiusPixels * 2.0,
-                               hoveredVertexRadiusPixels * 2.0)
-        , m_paintCache(paintCache)
+        : QGraphicsEllipseItem(-hoveredVertexRadiusPixels, -hoveredVertexRadiusPixels, hoveredVertexRadiusPixels * 2.0,
+                               hoveredVertexRadiusPixels * 2.0),
+          m_paintCache(paintCache)
     {
         // Position changes do not change these local bounds; geometry edits
         // recreate the item. Hover/selection only change the painted radius.
@@ -314,7 +330,10 @@ public:
         setInteractive(false);
     }
 
-    QRectF boundingRect() const override { return m_bounds; }
+    QRectF boundingRect() const override
+    {
+        return m_bounds;
+    }
 
     void setInteractive(bool interactive)
     {
@@ -377,11 +396,9 @@ private:
     bool m_hovered = false;
 };
 
-class SectorItem final : public QGraphicsPathItem
-{
+class SectorItem final : public QGraphicsPathItem {
 public:
-    explicit SectorItem(const QPainterPath &path)
-        : QGraphicsPathItem(path)
+    explicit SectorItem(const QPainterPath &path) : QGraphicsPathItem(path)
     {
         setPen(Qt::NoPen);
         // The path is replaced only by rebuilding the scene. Texture and
@@ -390,7 +407,10 @@ public:
         setInteractive(false);
     }
 
-    QRectF boundingRect() const override { return m_bounds; }
+    QRectF boundingRect() const override
+    {
+        return m_bounds;
+    }
 
     void setTexture(const QImage &image)
     {
@@ -433,7 +453,9 @@ protected:
         if (m_texture.style() != Qt::NoBrush) {
             painter->setBrush(m_texture);
             painter->drawPath(path());
-            if (!isSelected() && !m_hovered) return;
+            if (!isSelected() && !m_hovered) {
+                return;
+            }
         }
         QColor color = sectorColor;
         if (isSelected()) {
@@ -454,14 +476,10 @@ private:
     bool m_hovered = false;
 };
 
-class SpriteItem final : public QGraphicsRectItem
-{
+class SpriteItem final : public QGraphicsRectItem {
 public:
     explicit SpriteItem(const QImage &texture, qreal angle, QCache<QString, QPixmap> &paintCache)
-        : QGraphicsRectItem(-22.0, -18.0, 44.0, 36.0)
-        , m_texture(texture)
-        , m_paintCache(paintCache)
-        , m_angle(angle)
+        : QGraphicsRectItem(-22.0, -18.0, 44.0, 36.0), m_texture(texture), m_paintCache(paintCache), m_angle(angle)
     {
         // Crop the rotated arrow instead of blending a mostly empty 78x78 image.
         QTransform rotation;
@@ -514,8 +532,8 @@ protected:
         const qreal dpr = painter->device()->devicePixelRatioF();
         const int state = isSelected() ? 2 : (m_hovered ? 1 : 0);
         const QColor color = isSelected() ? selectedColor : (m_hovered ? hoverColor : vertexColor);
-        const QString cardKey = QString("card:%1:%2:%3:%4")
-            .arg(m_texture.cacheKey()).arg(m_interactive).arg(state).arg(dpr, 0, 'g', 17);
+        const QString cardKey =
+            QString("card:%1:%2:%3:%4").arg(m_texture.cacheKey()).arg(m_interactive).arg(state).arg(dpr, 0, 'g', 17);
         const auto card = cachedPixmap(cardKey, {48, 40}, dpr, [&](QPainter &p) {
             p.translate(24, 20);
             const QRectF body = rect();
@@ -523,8 +541,7 @@ protected:
             rounded.addRoundedRect(body, 8.0, 8.0);
             p.setClipPath(rounded);
             p.fillRect(body, QColor(42, 46, 54));
-            const QImage texture = m_interactive ? m_texture
-                : m_texture.convertToFormat(QImage::Format_Grayscale8);
+            const QImage texture = m_interactive ? m_texture : m_texture.convertToFormat(QImage::Format_Grayscale8);
             if (!texture.isNull()) {
                 p.drawImage(body.adjusted(4.0, 4.0, -4.0, -4.0), texture);
             }
@@ -537,8 +554,7 @@ protected:
 
         // Cards share artwork across sprites; arrows share orientation/state.
         // Keeping them separate avoids caching every tile/angle combination.
-        const QString arrowKey = QString("arrow:%1:%2:%3")
-            .arg(m_angle, 0, 'g', 17).arg(state).arg(dpr, 0, 'g', 17);
+        const QString arrowKey = QString("arrow:%1:%2:%3").arg(m_angle, 0, 'g', 17).arg(state).arg(dpr, 0, 'g', 17);
         const auto arrow = cachedPixmap(arrowKey, m_arrowBounds.size(), dpr, [&](QPainter &p) {
             p.translate(-m_arrowBounds.topLeft());
             p.rotate(m_angle);
@@ -547,7 +563,7 @@ protected:
             facing.lineTo(26, -5);
             facing.lineTo(26, 5);
             facing.closeSubpath();
-            p.setPen(cosmeticPen(QColor(24,26,31), 1.5));
+            p.setPen(cosmeticPen(QColor(24, 26, 31), 1.5));
             p.setBrush(color);
             p.drawPath(facing);
         });
@@ -555,10 +571,11 @@ protected:
     }
 
 private:
-    template<typename Paint>
-    QPixmap cachedPixmap(const QString &key, const QSize &size, qreal dpr, Paint paint)
+    template <typename Paint> QPixmap cachedPixmap(const QString &key, const QSize &size, qreal dpr, Paint paint)
     {
-        if (const auto *cached = m_paintCache.object(key)) { return *cached; }
+        if (const auto *cached = m_paintCache.object(key)) {
+            return *cached;
+        }
         QPixmap pixmap(qCeil(size.width() * dpr), qCeil(size.height() * dpr));
         pixmap.setDevicePixelRatio(dpr);
         pixmap.fill(Qt::transparent);
@@ -580,8 +597,7 @@ private:
     bool m_interactive = false;
 };
 
-class PlayerStartItem final : public QGraphicsPathItem
-{
+class PlayerStartItem final : public QGraphicsPathItem {
 public:
     PlayerStartItem()
     {
@@ -628,8 +644,7 @@ protected:
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
     {
         painter->setPen(cosmeticPen(QColor(24, 26, 31), 1.5));
-        painter->setBrush(isSelected() ? selectedColor
-                                       : (m_hovered ? hoverColor : QColor(88, 220, 118)));
+        painter->setBrush(isSelected() ? selectedColor : (m_hovered ? hoverColor : QColor(88, 220, 118)));
         painter->drawPath(path());
     }
 
@@ -639,40 +654,63 @@ private:
 }
 
 // Snapshots retain topology and references together, including imported maps.
-class MapEditor::SnapshotCommand final : public QUndoCommand
-{
+class MapEditor::SnapshotCommand final : public QUndoCommand {
 public:
-    SnapshotCommand(MapEditor *editor, Snapshot before, Snapshot after,
-                    const QString &label, const QString &key)
-        : QUndoCommand(label), editor(editor), before(std::move(before)),
-          after(std::move(after)), key(key), time(QDateTime::currentMSecsSinceEpoch()) {}
-    void undo() override { editor->restore(*before); }
-    void redo() override {
-        if (first) { first = false; return; }
+    SnapshotCommand(MapEditor *editor, Snapshot before, Snapshot after, const QString &label, const QString &key)
+        : QUndoCommand(label), editor(editor), before(std::move(before)), after(std::move(after)), key(key),
+          time(QDateTime::currentMSecsSinceEpoch())
+    {
+    }
+    void undo() override
+    {
+        editor->restore(*before);
+    }
+    void redo() override
+    {
+        if (first) {
+            first = false;
+            return;
+        }
         editor->restore(*after);
     }
-    int id() const override { return key.isEmpty() ? -1 : 1; }
-    bool mergeWith(const QUndoCommand *command) override {
+    int id() const override
+    {
+        return key.isEmpty() ? -1 : 1;
+    }
+    bool mergeWith(const QUndoCommand *command) override
+    {
         const auto *other = dynamic_cast<const SnapshotCommand *>(command);
-        if (!other || !before || key != other->key || other->time - time > 500) return false;
+        if (!other || !before || key != other->key || other->time - time > 500) {
+            return false;
+        }
         after = other->after;
         time = other->time;
-        if (before->document == after->document && before->reference == after->reference) setObsolete(true);
+        if (before->document == after->document && before->reference == after->reference) {
+            setObsolete(true);
+        }
         return true;
     }
-    std::size_t bytes() const {
+    std::size_t bytes() const
+    {
         const auto size = [](const MapDocument &d) {
             std::size_t n = sizeof(d) + d.vertices().size() * sizeof(MapDocument::Vertex)
-                + d.walls().size() * sizeof(MapDocument::Wall)
-                + d.sectors().size() * sizeof(MapDocument::Sector)
-                + d.sprites().size() * sizeof(MapDocument::Sprite);
-            for (const auto &s : d.sectors())
+                            + d.walls().size() * sizeof(MapDocument::Wall)
+                            + d.sectors().size() * sizeof(MapDocument::Sector)
+                            + d.sprites().size() * sizeof(MapDocument::Sprite);
+            for (const auto &s : d.sectors()) {
                 n += (s.walls.size() + s.vertices.size() + s.loopStarts.size()) * sizeof(std::size_t);
+            }
             return n;
         };
         return before ? size(before->document) + size(after->document) : 0;
     }
-    void expire() { before.reset(); after.reset(); setObsolete(true); }
+    void expire()
+    {
+        before.reset();
+        after.reset();
+        setObsolete(true);
+    }
+
 private:
     MapEditor *editor;
     std::optional<Snapshot> before, after;
@@ -683,10 +721,15 @@ private:
 
 class MapEditor::Edit {
 public:
-    Edit(MapEditor *editor, const QString &label, const QString &key = {}) : editor(editor) {
+    Edit(MapEditor *editor, const QString &label, const QString &key = {}) : editor(editor)
+    {
         editor->beginEdit(label, key);
     }
-    ~Edit() { editor->endEdit(); }
+    ~Edit()
+    {
+        editor->endEdit();
+    }
+
 private:
     MapEditor *editor;
 };
@@ -696,11 +739,14 @@ MapEditor::Selection MapEditor::selection() const
     Selection result{{}, m_sectorSelectionOrder, m_hiddenSectors, m_mode, m_wallSideReversed};
     result.editingScope = m_editingScope;
     for (auto *item : m_scene->selectedItems()) {
-        if (item == m_floatingPasteItem) continue;
-        int role = dynamic_cast<VertexItem *>(item) ? vertexIdRole
-            : dynamic_cast<WallItem *>(item) ? wallIdRole
-            : dynamic_cast<SectorItem *>(item) ? sectorIdRole
-            : dynamic_cast<SpriteItem *>(item) ? spriteIdRole : -1;
+        if (item == m_floatingPasteItem) {
+            continue;
+        }
+        int role = dynamic_cast<VertexItem *>(item)   ? vertexIdRole
+                   : dynamic_cast<WallItem *>(item)   ? wallIdRole
+                   : dynamic_cast<SectorItem *>(item) ? sectorIdRole
+                   : dynamic_cast<SpriteItem *>(item) ? spriteIdRole
+                                                      : -1;
         result.items.emplace_back(role, role < 0 ? 0 : item->data(role).toULongLong());
     }
     return result;
@@ -711,7 +757,9 @@ void MapEditor::restore(const Snapshot &snapshot)
     cancelFloatingPaste();
     cancelDrawing();
     m_draggingVertices = m_draggingSprites = m_draggingPlayerStart = false;
-    m_draggedVertices.clear(); m_draggedWalls.clear(); m_draggedSectors.clear();
+    m_draggedVertices.clear();
+    m_draggedWalls.clear();
+    m_draggedSectors.clear();
     m_draggedSprites.clear();
     m_document = snapshot.document;
     m_referenceImage = snapshot.reference;
@@ -723,8 +771,9 @@ void MapEditor::restore(const Snapshot &snapshot)
     m_wallSideReversed = snapshot.selection.reversed;
     for (const auto &sprite : m_document.sprites()) {
         const int key = sprite.texture * 256 + sprite.palette;
-        if (m_textureResolver && sprite.texture >= 0 && !m_spriteTextures.contains(key))
+        if (m_textureResolver && sprite.texture >= 0 && !m_spriteTextures.contains(key)) {
             m_spriteTextures.insert(key, m_textureResolver(sprite.texture, sprite.palette));
+        }
     }
     rebuildScene();
     // Keep the current mode, camera and zoom. Restore selection if its mode is active.
@@ -733,21 +782,28 @@ void MapEditor::restore(const Snapshot &snapshot)
         for (auto *item : m_scene->items()) {
             for (const auto &[role, id] : snapshot.selection.items) {
                 if ((role < 0 && dynamic_cast<PlayerStartItem *>(item))
-                    || (role >= 0 && item->data(role).isValid() && item->data(role).toULongLong() == id))
+                    || (role >= 0 && item->data(role).isValid() && item->data(role).toULongLong() == id)) {
                     item->setSelected(true);
+                }
             }
         }
         m_sectorSelectionOrder = snapshot.selection.sectorOrder;
     }
     updateProperties();
-    if (joinAvailabilityChanged) joinAvailabilityChanged(canJoinSelectedSectors());
-    if (documentRestored) documentRestored();
+    if (joinAvailabilityChanged) {
+        joinAvailabilityChanged(canJoinSelectedSectors());
+    }
+    if (documentRestored) {
+        documentRestored();
+    }
 }
 
 void MapEditor::beginEdit(const QString &label, const QString &key)
 {
     finishTransform(true);
-    if (m_editDepth++ != 0) return;
+    if (m_editDepth++ != 0) {
+        return;
+    }
     m_beforeEdit = Snapshot{m_document, selection(), m_referenceImage};
     m_editLabel = label;
     m_editKey = key.isEmpty() ? QString{} : key + ":" + QString::number(m_historyGeneration);
@@ -755,10 +811,14 @@ void MapEditor::beginEdit(const QString &label, const QString &key)
 
 void MapEditor::endEdit()
 {
-    if (--m_editDepth != 0) return;
+    if (--m_editDepth != 0) {
+        return;
+    }
     auto before = std::move(*m_beforeEdit);
     m_beforeEdit.reset();
-    if (before.document == m_document && before.reference == m_referenceImage) return;
+    if (before.document == m_document && before.reference == m_referenceImage) {
+        return;
+    }
     QString topologyError;
     if (!m_document.validateTopologyChange(before.document, topologyError)) {
         restore(before);
@@ -769,37 +829,51 @@ void MapEditor::endEdit()
     bool hiddenTrorChanged = false;
     if (m_editingScope && m_document.hasTror()) {
         for (std::size_t s = 0; s < m_document.sectors().size() && s < before.document.sectors().size(); ++s) {
-            if (m_editingScope->count(s)) { continue; }
+            if (m_editingScope->count(s)) {
+                continue;
+            }
             hiddenTrorChanged |= !(m_document.sectors()[s] == before.document.sectors()[s]);
             for (auto v : m_document.sectors()[s].vertices) {
-                if (v < before.document.vertices().size()) { hiddenTrorChanged |= !(m_document.vertices()[v] == before.document.vertices()[v]); }
+                if (v < before.document.vertices().size()) {
+                    hiddenTrorChanged |= !(m_document.vertices()[v] == before.document.vertices()[v]);
+                }
             }
         }
     }
-    if (m_editLabel.startsWith("Change") && afterSelection.items.empty())
+    if (m_editLabel.startsWith("Change") && afterSelection.items.empty()) {
         afterSelection = before.selection;
+    }
     m_undoStack.push(new SnapshotCommand(this, std::move(before),
-        Snapshot{m_document, std::move(afterSelection), m_referenceImage}, m_editLabel, m_editKey));
+                                         Snapshot{m_document, std::move(afterSelection), m_referenceImage}, m_editLabel,
+                                         m_editKey));
     // Drop oldest payloads above 128 MiB; always retain the newest operation.
     std::size_t bytes = 0;
     for (int i = m_undoStack.count() - 1; i >= 0; --i) {
-        auto *command = const_cast<SnapshotCommand *>(
-            static_cast<const SnapshotCommand *>(m_undoStack.command(i)));
+        auto *command = const_cast<SnapshotCommand *>(static_cast<const SnapshotCommand *>(m_undoStack.command(i)));
         bytes += command->bytes();
-        if (bytes > 128u * 1024u * 1024u && i != m_undoStack.count() - 1) command->expire();
+        if (bytes > 128u * 1024u * 1024u && i != m_undoStack.count() - 1) {
+            command->expire();
+        }
     }
-    if (hiddenTrorChanged) { reportStatus("TROR constraints updated connected geometry on hidden layers too. Undo restores the whole edit."); }
+    if (hiddenTrorChanged) {
+        reportStatus("TROR constraints updated connected geometry on hidden layers too. Undo restores the whole edit.");
+    }
 }
 
 void MapEditor::finishPendingEdit()
 {
-    if (m_mouseEdit) clearAxisConstraint();
+    if (m_mouseEdit) {
+        clearAxisConstraint();
+    }
     finishReferenceGesture(false);
     m_referenceCalibrating = false;
     m_referenceCalibrationStart.reset();
     finishTransform(true);
     m_addingSprite = false;
-    if (m_keyboardMove) { finishKeyboardMove(true); return; }
+    if (m_keyboardMove) {
+        finishKeyboardMove(true);
+        return;
+    }
     if (m_mouseEdit) {
         m_mouseEdit = false;
         m_draggingVertices = m_draggingSprites = m_draggingPlayerStart = false;
@@ -809,28 +883,41 @@ void MapEditor::finishPendingEdit()
 
 void MapEditor::undo()
 {
-    if (m_transformGesture) { finishTransform(true); return; }
-    if (m_floatingPaste) { cancelFloatingPaste(); reportStatus("Paste cancelled."); return; }
+    if (m_transformGesture) {
+        finishTransform(true);
+        return;
+    }
+    if (m_floatingPaste) {
+        cancelFloatingPaste();
+        reportStatus("Paste cancelled.");
+        return;
+    }
     finishPendingEdit();
-    if (!m_drawingPoints.empty()) { cancelDrawing(); return; }
+    if (!m_drawingPoints.empty()) {
+        cancelDrawing();
+        return;
+    }
     ++m_historyGeneration;
     m_undoStack.undo();
     // Obsolete commands at the memory boundary have no remaining payload.
-    while (m_undoStack.index() > 0 && m_undoStack.command(m_undoStack.index() - 1)->isObsolete())
+    while (m_undoStack.index() > 0 && m_undoStack.command(m_undoStack.index() - 1)->isObsolete()) {
         m_undoStack.undo();
+    }
 }
 
 void MapEditor::redo()
 {
-    if (m_floatingPaste) { reportStatus("Finish or cancel the floating paste before redoing."); return; }
+    if (m_floatingPaste) {
+        reportStatus("Finish or cancel the floating paste before redoing.");
+        return;
+    }
     finishPendingEdit();
     cancelDrawing();
     ++m_historyGeneration;
     m_undoStack.redo();
 }
 
-MapScene::MapScene(QObject *parent)
-    : QGraphicsScene(parent)
+MapScene::MapScene(QObject *parent) : QGraphicsScene(parent)
 {
     setSceneRect(-sceneExtent, -sceneExtent, sceneExtent * 2.0, sceneExtent * 2.0);
     setItemIndexMethod(QGraphicsScene::BspTreeIndex);
@@ -870,8 +957,7 @@ QPointF MapScene::fromGrid(const QPointF &point) const
 QPointF MapScene::snapToGrid(const QPointF &point) const
 {
     const QPointF local = toGrid(point);
-    return fromGrid({std::round(local.x() / m_gridSize) * m_gridSize,
-                     std::round(local.y() / m_gridSize) * m_gridSize});
+    return fromGrid({std::round(local.x() / m_gridSize) * m_gridSize, std::round(local.y() / m_gridSize) * m_gridSize});
 }
 
 void MapScene::paintBackground(QPainter *painter, const QRectF &rect)
@@ -884,7 +970,9 @@ void MapScene::paintBackground(QPainter *painter, const QRectF &rect)
         return;
     }
     painter->fillRect(visibleRect, QColor(24, 26, 31));
-    if (paintReference) paintReference(painter);
+    if (paintReference) {
+        paintReference(painter);
+    }
 
     if (!m_gridVisible) {
         return;
@@ -932,26 +1020,28 @@ void MapScene::paintBackground(QPainter *painter, const QRectF &rect)
     painter->restore();
 }
 
-MapEditor::MapEditor(QWidget *parent)
-    : QGraphicsView(parent)
-    , m_scene(new MapScene(this))
+MapEditor::MapEditor(QWidget *parent) : QGraphicsView(parent), m_scene(new MapScene(this))
 {
     m_undoStack.setUndoLimit(100);
     setScene(m_scene);
     m_scene->paintReference = [this](QPainter *painter) {
-        if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) return;
+        if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) {
+            return;
+        }
         painter->save();
         painter->setOpacity(m_referenceImage->opacity);
         painter->setRenderHint(QPainter::SmoothPixmapTransform);
         painter->setTransform(m_referenceImage->transform(), true);
-        painter->drawImage(QRectF(0,0,1,1), m_referenceImage->image);
+        painter->drawImage(QRectF(0, 0, 1, 1), m_referenceImage->image);
         painter->restore();
     };
     connect(m_scene, &QGraphicsScene::selectionChanged, this, [this] {
         if (m_floatingPasteItem && !m_floatingPasteItem->isSelected()) {
             // Defer destruction until Qt has finished changing the scene selection.
             QTimer::singleShot(0, this, [this] {
-                if (m_floatingPasteItem && !m_floatingPasteItem->isSelected()) settleFloatingPaste();
+                if (m_floatingPasteItem && !m_floatingPasteItem->isSelected()) {
+                    settleFloatingPaste();
+                }
             });
         }
         std::set<MapDocument::SectorId> selectedSectors;
@@ -963,14 +1053,20 @@ MapEditor::MapEditor(QWidget *parent)
             }
         }
         m_sectorSelectionOrder.erase(std::remove_if(m_sectorSelectionOrder.begin(), m_sectorSelectionOrder.end(),
-            [&](auto id) { return !selectedSectors.count(id); }), m_sectorSelectionOrder.end());
+                                                    [&](auto id) {
+                                                        return !selectedSectors.count(id);
+                                                    }),
+                                     m_sectorSelectionOrder.end());
         // Simultaneous rubber-band additions use sector number as a stable tie-break.
         for (auto id : selectedSectors) {
-            if (std::find(m_sectorSelectionOrder.begin(), m_sectorSelectionOrder.end(), id) == m_sectorSelectionOrder.end()) {
+            if (std::find(m_sectorSelectionOrder.begin(), m_sectorSelectionOrder.end(), id)
+                == m_sectorSelectionOrder.end()) {
                 m_sectorSelectionOrder.push_back(id);
             }
         }
-        if (joinAvailabilityChanged) { joinAvailabilityChanged(canJoinSelectedSectors()); }
+        if (joinAvailabilityChanged) {
+            joinAvailabilityChanged(canJoinSelectedSectors());
+        }
         if (m_mode != Mode::Sprites) {
             updateProperties();
             return;
@@ -1015,7 +1111,8 @@ MapEditor::MapEditor(QWidget *parent)
 void MapEditor::setStatusCallback(std::function<void(const QString &)> callback)
 {
     m_statusCallback = std::move(callback);
-    reportStatus("Draw: left click | Finish: right click/Enter | Close: click first vertex | Cancel: Esc | Pan: middle mouse");
+    reportStatus(
+        "Draw: left click | Finish: right click/Enter | Close: click first vertex | Cancel: Esc | Pan: middle mouse");
 }
 
 void MapEditor::setCursorStatusCallback(std::function<void(const QString &)> callback)
@@ -1023,8 +1120,7 @@ void MapEditor::setCursorStatusCallback(std::function<void(const QString &)> cal
     m_cursorStatusCallback = std::move(callback);
 }
 
-void MapEditor::setTextureSelector(
-    std::function<std::optional<SpriteTexture>(std::optional<int>)> selector)
+void MapEditor::setTextureSelector(std::function<std::optional<SpriteTexture>(std::optional<int>)> selector)
 {
     m_textureSelector = std::move(selector);
 }
@@ -1042,8 +1138,7 @@ MapEditor::~MapEditor()
     m_propertiesCallback = {};
 }
 
-void MapEditor::setPropertiesCallback(
-    std::function<void(std::optional<SelectionProperties>)> callback)
+void MapEditor::setPropertiesCallback(std::function<void(std::optional<SelectionProperties>)> callback)
 {
     m_propertiesCallback = std::move(callback);
     updateProperties();
@@ -1060,11 +1155,17 @@ void MapEditor::setSelectedWallSide(bool reversed)
 
 void MapEditor::resetSelectedWallTextureScale()
 {
-    if (m_mode != Mode::Lines || m_scene->selectedItems().size() != 1) { return; }
+    if (m_mode != Mode::Lines || m_scene->selectedItems().size() != 1) {
+        return;
+    }
     auto *item = dynamic_cast<WallItem *>(m_scene->selectedItems().front());
-    if (!item) { return; }
+    if (!item) {
+        return;
+    }
     const auto id = static_cast<MapDocument::WallId>(item->data(wallIdRole).toULongLong());
-    if (id >= m_document.walls().size()) { return; }
+    if (id >= m_document.walls().size()) {
+        return;
+    }
     const auto &wall = m_document.walls()[id];
     const bool reversed = wall.isTwoSided() ? m_wallSideReversed : wall.reverseSector.has_value();
     auto side = reversed ? wall.reverseSide : wall.forwardSide;
@@ -1090,14 +1191,19 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
     };
     QGraphicsItem *selectedItem = m_scene->selectedItems().front();
     if (m_mode == Mode::Lines) {
-        if (!dynamic_cast<WallItem *>(selectedItem)) return;
-        const auto wallId = static_cast<MapDocument::WallId>(
-            selectedItem->data(wallIdRole).toULongLong());
-        if (wallId >= m_document.walls().size()) return;
+        if (!dynamic_cast<WallItem *>(selectedItem)) {
+            return;
+        }
+        const auto wallId = static_cast<MapDocument::WallId>(selectedItem->data(wallIdRole).toULongLong());
+        if (wallId >= m_document.walls().size()) {
+            return;
+        }
         const auto &wall = m_document.walls()[wallId];
         bool reversed = wall.isTwoSided() ? m_wallSideReversed : wall.reverseSector.has_value();
         if (property == Property::OppositeTexture) {
-            if (!wall.isTwoSided()) return;
+            if (!wall.isTwoSided()) {
+                return;
+            }
             reversed = !reversed;
         }
         auto side = reversed ? wall.reverseSide : wall.forwardSide;
@@ -1106,19 +1212,44 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         };
         switch (property) {
         case Property::Texture:
-        case Property::OppositeTexture: side.texture = integer(0, 32767); break;
-        case Property::OverlayTexture: side.overlayTexture = integer(-1, 32767); break;
-        case Property::Shade: side.shade = integer(-128, 127); break;
-        case Property::Palette: side.palette = integer(0, 255); break;
-        case Property::XRepeat: side.xrepeat = integer(0, 255); break;
-        case Property::YRepeat: side.yrepeat = integer(0, 255); break;
-        case Property::XPanning: side.xpanning = integer(0, 255); break;
-        case Property::YPanning: side.ypanning = integer(0, 255); break;
-        case Property::Cstat: side.cstat = integer(0, 65535); break;
-        case Property::Hitag: side.hitag = integer(-32768, 32767); break;
-        case Property::WallLotag: side.lotag = integer(-32768, 32767); break;
-        case Property::Extra: side.extra = integer(-32768, 32767); break;
-        default: return;
+        case Property::OppositeTexture:
+            side.texture = integer(0, 32767);
+            break;
+        case Property::OverlayTexture:
+            side.overlayTexture = integer(-1, 32767);
+            break;
+        case Property::Shade:
+            side.shade = integer(-128, 127);
+            break;
+        case Property::Palette:
+            side.palette = integer(0, 255);
+            break;
+        case Property::XRepeat:
+            side.xrepeat = integer(0, 255);
+            break;
+        case Property::YRepeat:
+            side.yrepeat = integer(0, 255);
+            break;
+        case Property::XPanning:
+            side.xpanning = integer(0, 255);
+            break;
+        case Property::YPanning:
+            side.ypanning = integer(0, 255);
+            break;
+        case Property::Cstat:
+            side.cstat = integer(0, 65535);
+            break;
+        case Property::Hitag:
+            side.hitag = integer(-32768, 32767);
+            break;
+        case Property::WallLotag:
+            side.lotag = integer(-32768, 32767);
+            break;
+        case Property::Extra:
+            side.extra = integer(-32768, 32767);
+            break;
+        default:
+            return;
         }
         m_document.setWallSide(wallId, reversed, side);
         updateProperties();
@@ -1128,40 +1259,75 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         if (!dynamic_cast<SectorItem *>(selectedItem)) {
             return;
         }
-        const auto sectorId = static_cast<std::size_t>(
-            selectedItem->data(sectorIdRole).toULongLong());
-        if (sectorId >= m_document.sectors().size()) return;
+        const auto sectorId = static_cast<std::size_t>(selectedItem->data(sectorIdRole).toULongLong());
+        if (sectorId >= m_document.sectors().size()) {
+            return;
+        }
         auto updatedSector = m_document.sectors()[sectorId];
         bool changedAdditional = true;
         switch (property) {
-        case Property::FloorStat: updatedSector.floorstat = integer(0, 65535); break;
-        case Property::CeilingStat: updatedSector.ceilingstat = integer(0, 65535); break;
-        case Property::FloorSlope: updatedSector.floorheinum = integer(-32768, 32767); break;
-        case Property::CeilingSlope: updatedSector.ceilingheinum = integer(-32768, 32767); break;
-        case Property::FloorShade: updatedSector.floorshade = integer(-128, 127); break;
-        case Property::CeilingShade: updatedSector.ceilingshade = integer(-128, 127); break;
-        case Property::FloorPalette: updatedSector.floorpal = integer(0, 255); break;
-        case Property::CeilingPalette: updatedSector.ceilingpal = integer(0, 255); break;
-        case Property::FloorXPanning: updatedSector.floorxpanning = integer(0, 255); break;
-        case Property::FloorYPanning: updatedSector.floorypanning = integer(0, 255); break;
-        case Property::CeilingXPanning: updatedSector.ceilingxpanning = integer(0, 255); break;
-        case Property::CeilingYPanning: updatedSector.ceilingypanning = integer(0, 255); break;
-        case Property::Visibility: updatedSector.visibility = integer(0, 255); break;
-        case Property::Extra: updatedSector.extra = integer(-32768, 32767); break;
+        case Property::FloorStat:
+            updatedSector.floorstat = integer(0, 65535);
+            break;
+        case Property::CeilingStat:
+            updatedSector.ceilingstat = integer(0, 65535);
+            break;
+        case Property::FloorSlope:
+            updatedSector.floorheinum = integer(-32768, 32767);
+            break;
+        case Property::CeilingSlope:
+            updatedSector.ceilingheinum = integer(-32768, 32767);
+            break;
+        case Property::FloorShade:
+            updatedSector.floorshade = integer(-128, 127);
+            break;
+        case Property::CeilingShade:
+            updatedSector.ceilingshade = integer(-128, 127);
+            break;
+        case Property::FloorPalette:
+            updatedSector.floorpal = integer(0, 255);
+            break;
+        case Property::CeilingPalette:
+            updatedSector.ceilingpal = integer(0, 255);
+            break;
+        case Property::FloorXPanning:
+            updatedSector.floorxpanning = integer(0, 255);
+            break;
+        case Property::FloorYPanning:
+            updatedSector.floorypanning = integer(0, 255);
+            break;
+        case Property::CeilingXPanning:
+            updatedSector.ceilingxpanning = integer(0, 255);
+            break;
+        case Property::CeilingYPanning:
+            updatedSector.ceilingypanning = integer(0, 255);
+            break;
+        case Property::Visibility:
+            updatedSector.visibility = integer(0, 255);
+            break;
+        case Property::Extra:
+            updatedSector.extra = integer(-32768, 32767);
+            break;
         case Property::FirstWall: {
             const auto first = std::find(updatedSector.walls.begin(), updatedSector.walls.end(),
                                          static_cast<MapDocument::WallId>(integer(0, 2147483647)));
-            if (first == updatedSector.walls.end()) return;
+            if (first == updatedSector.walls.end()) {
+                return;
+            }
             const auto offset = first - updatedSector.walls.begin();
-            const auto outerEnd = updatedSector.loopStarts.size() > 1
-                ? updatedSector.loopStarts[1] : updatedSector.walls.size();
-            if (static_cast<std::size_t>(offset) >= outerEnd) return;
+            const auto outerEnd =
+                updatedSector.loopStarts.size() > 1 ? updatedSector.loopStarts[1] : updatedSector.walls.size();
+            if (static_cast<std::size_t>(offset) >= outerEnd) {
+                return;
+            }
             std::rotate(updatedSector.walls.begin(), first, updatedSector.walls.begin() + outerEnd);
             std::rotate(updatedSector.vertices.begin(), updatedSector.vertices.begin() + offset,
                         updatedSector.vertices.begin() + outerEnd);
             break;
         }
-        default: changedAdditional = false; break;
+        default:
+            changedAdditional = false;
+            break;
         }
         if (changedAdditional) {
             m_document.setSector(sectorId, updatedSector);
@@ -1170,8 +1336,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         }
         switch (property) {
         case Property::Hitag:
-            m_document.setSectorHitag(sectorId,
-                static_cast<int>(std::round(std::clamp(value, -32768.0, 32767.0))));
+            m_document.setSectorHitag(sectorId, static_cast<int>(std::round(std::clamp(value, -32768.0, 32767.0))));
             break;
         case Property::SectorLotag: {
             int tag = static_cast<int>(std::round(std::clamp(value, -32768.0, 65535.0)));
@@ -1214,8 +1379,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
 
     MapDocument::SpriteId spriteId = 0;
     if (spriteItem) {
-        spriteId = static_cast<MapDocument::SpriteId>(
-            spriteItem->data(spriteIdRole).toULongLong());
+        spriteId = static_cast<MapDocument::SpriteId>(spriteItem->data(spriteIdRole).toULongLong());
         if (spriteId >= m_document.sprites().size()) {
             return;
         }
@@ -1227,14 +1391,13 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
     if (isPlayerStart) {
         const MapDocument::PlayerStart &playerStart = m_document.playerStart();
         switch (property) {
-        default: return;
+        default:
+            return;
         case Property::X:
-            m_document.setPlayerStartPosition(
-                {boundedCoordinate(value), playerStart.position.y()});
+            m_document.setPlayerStartPosition({boundedCoordinate(value), playerStart.position.y()});
             break;
         case Property::Y:
-            m_document.setPlayerStartPosition(
-                {playerStart.position.x(), boundedCoordinate(value)});
+            m_document.setPlayerStartPosition({playerStart.position.x(), boundedCoordinate(value)});
             break;
         case Property::Z:
             m_document.setPlayerStartZ(value);
@@ -1257,33 +1420,66 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         auto updatedSprite = sprite;
         bool changedAdditional = true;
         switch (property) {
-        case Property::Cstat: updatedSprite.cstat = integer(0, 65535); break;
-        case Property::Shade: updatedSprite.shade = integer(-128, 127); break;
-        case Property::Palette: updatedSprite.palette = integer(0, 255); break;
-        case Property::Clipdist: updatedSprite.clipdist = integer(0, 255); break;
-        case Property::XRepeat: updatedSprite.xrepeat = integer(0, 255); break;
-        case Property::YRepeat: updatedSprite.yrepeat = integer(0, 255); break;
-        case Property::XOffset: updatedSprite.xoffset = integer(-128, 127); break;
-        case Property::YOffset: updatedSprite.yoffset = integer(-128, 127); break;
-        case Property::Status: updatedSprite.statnum = integer(0, 1023); break;
-        case Property::Owner: updatedSprite.owner = integer(-32768, 32767); break;
-        case Property::XVelocity: updatedSprite.xvel = integer(-32768, 32767); break;
-        case Property::YVelocity: updatedSprite.yvel = integer(-32768, 32767); break;
-        case Property::ZVelocity: updatedSprite.zvel = integer(-32768, 32767); break;
-        case Property::Extra: updatedSprite.extra = integer(-32768, 32767); break;
-        case Property::SpriteSlope: updatedSprite.setSlope(integer(-32768, 32767)); break;
+        case Property::Cstat:
+            updatedSprite.cstat = integer(0, 65535);
+            break;
+        case Property::Shade:
+            updatedSprite.shade = integer(-128, 127);
+            break;
+        case Property::Palette:
+            updatedSprite.palette = integer(0, 255);
+            break;
+        case Property::Clipdist:
+            updatedSprite.clipdist = integer(0, 255);
+            break;
+        case Property::XRepeat:
+            updatedSprite.xrepeat = integer(0, 255);
+            break;
+        case Property::YRepeat:
+            updatedSprite.yrepeat = integer(0, 255);
+            break;
+        case Property::XOffset:
+            updatedSprite.xoffset = integer(-128, 127);
+            break;
+        case Property::YOffset:
+            updatedSprite.yoffset = integer(-128, 127);
+            break;
+        case Property::Status:
+            updatedSprite.statnum = integer(0, 1023);
+            break;
+        case Property::Owner:
+            updatedSprite.owner = integer(-32768, 32767);
+            break;
+        case Property::XVelocity:
+            updatedSprite.xvel = integer(-32768, 32767);
+            break;
+        case Property::YVelocity:
+            updatedSprite.yvel = integer(-32768, 32767);
+            break;
+        case Property::ZVelocity:
+            updatedSprite.zvel = integer(-32768, 32767);
+            break;
+        case Property::Extra:
+            updatedSprite.extra = integer(-32768, 32767);
+            break;
+        case Property::SpriteSlope:
+            updatedSprite.setSlope(integer(-32768, 32767));
+            break;
         case Property::Alignment:
             updatedSprite.setAlignment(integer(0, 3));
             break;
-        default: changedAdditional = false; break;
+        default:
+            changedAdditional = false;
+            break;
         }
         if (changedAdditional) {
             m_document.setSprite(spriteId, updatedSprite);
             if (property == Property::Palette && m_textureResolver) {
                 const int key = updatedSprite.texture * 256 + updatedSprite.palette;
-                const QImage image = m_textureResolver(updatedSprite.texture,
-                                                        updatedSprite.palette);
-                if (!image.isNull()) m_spriteTextures.insert(key, image);
+                const QImage image = m_textureResolver(updatedSprite.texture, updatedSprite.palette);
+                if (!image.isNull()) {
+                    m_spriteTextures.insert(key, image);
+                }
                 for (QGraphicsItem *item : m_scene->items()) {
                     auto *spriteItem = dynamic_cast<SpriteItem *>(item);
                     if (spriteItem && item->data(spriteIdRole).toULongLong() == spriteId) {
@@ -1296,7 +1492,8 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
             return;
         }
         switch (property) {
-        default: return;
+        default:
+            return;
         case Property::SectorLotag:
         case Property::FloorZ:
         case Property::CeilingZ:
@@ -1304,12 +1501,10 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         case Property::CeilingTexture:
             return;
         case Property::X:
-            m_document.setSpritePositions(
-                {{spriteId, {boundedCoordinate(value), sprite.position.y()}}});
+            m_document.setSpritePositions({{spriteId, {boundedCoordinate(value), sprite.position.y()}}});
             break;
         case Property::Y:
-            m_document.setSpritePositions(
-                {{spriteId, {sprite.position.x(), boundedCoordinate(value)}}});
+            m_document.setSpritePositions({{spriteId, {sprite.position.x(), boundedCoordinate(value)}}});
             break;
         case Property::Z:
             m_document.setSpriteZ(spriteId, value);
@@ -1319,8 +1514,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
             break;
         case Property::Hitag:
         case Property::Lotag: {
-            const int tag = static_cast<int>(std::round(std::clamp(
-                value, -32768.0, 32767.0)));
+            const int tag = static_cast<int>(std::round(std::clamp(value, -32768.0, 32767.0)));
             if (property == Property::Hitag) {
                 m_document.setSpriteHitag(spriteId, tag);
             } else {
@@ -1328,13 +1522,14 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
             }
             // Tags do not affect sprite geometry. Keep the selected item and
             // let Qt finish committing the combo editor before rebuilding rows.
-            QTimer::singleShot(0, this, [this] { updateProperties(); });
+            QTimer::singleShot(0, this, [this] {
+                updateProperties();
+            });
             return;
         }
         case Property::Texture: {
-            const int texture = static_cast<int>(std::clamp(
-                std::llround(value), 0LL,
-                static_cast<long long>(std::numeric_limits<short>::max())));
+            const int texture = static_cast<int>(
+                std::clamp(std::llround(value), 0LL, static_cast<long long>(std::numeric_limits<short>::max())));
             m_document.setSpriteTexture(spriteId, texture);
             if (m_textureResolver) {
                 const int key = texture * 256 + sprite.palette;
@@ -1369,31 +1564,39 @@ void MapEditor::setSpriteValues(std::size_t sprite, const MapDocument::Sprite &v
 
 void MapEditor::setSurfaceValues(const MapDocument &values, const QString &label)
 {
-    if (values.vertices() != m_document.vertices()
-        || values.sectors().size() != m_document.sectors().size()
+    if (values.vertices() != m_document.vertices() || values.sectors().size() != m_document.sectors().size()
         || values.walls().size() != m_document.walls().size()
-        || values.sprites().size() != m_document.sprites().size()) return;
+        || values.sprites().size() != m_document.sprites().size()) {
+        return;
+    }
     for (std::size_t i = 0; i < values.sectors().size(); ++i) {
         if (values.sectors()[i].walls != m_document.sectors()[i].walls
-            || values.sectors()[i].vertices != m_document.sectors()[i].vertices) return;
+            || values.sectors()[i].vertices != m_document.sectors()[i].vertices) {
+            return;
+        }
     }
     Edit edit(this, label, continuousEditKey);
     // Commit object properties together, retaining the real player start and topology.
-    for (std::size_t i = 0; i < values.sectors().size(); ++i) m_document.setSector(i, values.sectors()[i]);
+    for (std::size_t i = 0; i < values.sectors().size(); ++i) {
+        m_document.setSector(i, values.sectors()[i]);
+    }
     for (std::size_t i = 0; i < values.walls().size(); ++i) {
         m_document.setWallSide(i, false, values.walls()[i].forwardSide);
         m_document.setWallSide(i, true, values.walls()[i].reverseSide);
     }
-    for (std::size_t i = 0; i < values.sprites().size(); ++i) m_document.setSprite(i, values.sprites()[i]);
+    for (std::size_t i = 0; i < values.sprites().size(); ++i) {
+        m_document.setSprite(i, values.sprites()[i]);
+    }
     rebuildScene();
     updateProperties();
 }
 
 void MapEditor::setShadeValues(const MapDocument &values)
 {
-    if (values.sectors().size() != m_document.sectors().size()
-        || values.walls().size() != m_document.walls().size()
-        || values.sprites().size() != m_document.sprites().size()) return;
+    if (values.sectors().size() != m_document.sectors().size() || values.walls().size() != m_document.walls().size()
+        || values.sprites().size() != m_document.sprites().size()) {
+        return;
+    }
     Edit edit(this, "Change shade", continuousEditKey);
     // Copy only shade values: a preview snapshot has its own camera start.
     for (std::size_t i = 0; i < values.sectors().size(); ++i) {
@@ -1436,27 +1639,37 @@ void MapEditor::setWallSideValues(std::size_t wall, bool reversed, const MapDocu
 void MapEditor::setSectorHeight(std::size_t sector, bool floor, qreal height)
 {
     Edit edit(this, "Change sector height", continuousEditKey);
-    if (sector >= m_document.sectors().size()) { return; }
-    if (floor) { m_document.setSectorFloorZ(sector, height); }
-    else { m_document.setSectorCeilingZ(sector, height); }
+    if (sector >= m_document.sectors().size()) {
+        return;
+    }
+    if (floor) {
+        m_document.setSectorFloorZ(sector, height);
+    } else {
+        m_document.setSectorCeilingZ(sector, height);
+    }
     rebuildScene();
     updateProperties();
 }
 
 bool MapEditor::hasUnsavedChanges() const
 {
-    return m_referenceImage != m_savedReferenceImage || m_floatingPaste || m_recoveredDirty || !m_drawingPoints.empty() || !(m_document == m_savedDocument);
+    return m_referenceImage != m_savedReferenceImage || m_floatingPaste || m_recoveredDirty || !m_drawingPoints.empty()
+           || !(m_document == m_savedDocument);
 }
 
 bool MapEditor::saveMap(const QString &filename, QString &error)
 {
-    if (!settleFloatingPaste(&error)) return false;
+    if (!settleFloatingPaste(&error)) {
+        return false;
+    }
     finishPendingEdit();
     if (!m_drawingPoints.empty()) {
         error = "Finish or cancel the current drawing before saving.";
         return false;
     }
-    if (!saveBuildMap(m_document, filename, error)) return false;
+    if (!saveBuildMap(m_document, filename, error)) {
+        return false;
+    }
     if (!saveReferenceImage(filename, error)) {
         error = "Map saved, but reference-image settings could not be saved: " + error;
         return false;
@@ -1471,7 +1684,9 @@ bool MapEditor::saveMap(const QString &filename, QString &error)
 bool MapEditor::openMap(const QString &filename, QString &error, bool asUnsavedCopy)
 {
     MapDocument loaded;
-    if (!loaded.openMap(filename, error)) return false;
+    if (!loaded.openMap(filename, error)) {
+        return false;
+    }
     cancelFloatingPaste();
     cancelDrawing();
     m_draggingVertices = m_draggingSprites = m_draggingPlayerStart = false;
@@ -1493,8 +1708,9 @@ bool MapEditor::openMap(const QString &filename, QString &error, bool asUnsavedC
     m_spriteTextures.clear();
     for (const auto &sprite : m_document.sprites()) {
         const int key = sprite.texture * 256 + sprite.palette;
-        if (m_textureResolver && sprite.texture >= 0 && !m_spriteTextures.contains(key))
+        if (m_textureResolver && sprite.texture >= 0 && !m_spriteTextures.contains(key)) {
             m_spriteTextures.insert(key, m_textureResolver(sprite.texture, sprite.palette));
+        }
     }
     rebuildScene();
     QRectF bounds(-sceneExtent, -sceneExtent, sceneExtent * 2, sceneExtent * 2);
@@ -1518,34 +1734,46 @@ void MapEditor::recoverDocument(const MapDocument &document, const std::vector<Q
     m_trorLayerSeed.reset();
     restore(Snapshot{document, Selection{{}, {}, {}, Mode::Draw, false}, std::nullopt});
     m_recoveredDirty = true;
-    if (!points.empty()) m_drawTool = DrawTool::Freeform;
+    if (!points.empty()) {
+        m_drawTool = DrawTool::Freeform;
+    }
     m_drawingPoints = points;
-    if (!points.empty()) updatePreview(points.back());
+    if (!points.empty()) {
+        updatePreview(points.back());
+    }
     centerOn(document.playerStart().position);
 }
 
 void MapEditor::showMapIssue(const MapCheckResult &issue)
 {
     using Target = MapCheckResult::Target;
-    if (issue.valid || issue.target == Target::Map) return;
+    if (issue.valid || issue.target == Target::Map) {
+        return;
+    }
     if (issue.target == Target::Drawing) {
-        if (!m_drawingPoints.empty()) centerOn(m_drawingPoints.back());
+        if (!m_drawingPoints.empty()) {
+            centerOn(m_drawingPoints.back());
+        }
         setFocus();
         return;
     }
     const auto mode = issue.target == Target::Sector ? Mode::Sectors
-        : issue.target == Target::Wall ? Mode::Lines : Mode::Sprites;
+                      : issue.target == Target::Wall ? Mode::Lines
+                                                     : Mode::Sprites;
     setMode(mode);
     m_scene->clearSelection();
     for (auto *item : m_scene->items()) {
         const int role = issue.target == Target::Sector ? sectorIdRole
-            : issue.target == Target::Wall ? wallIdRole : spriteIdRole;
+                         : issue.target == Target::Wall ? wallIdRole
+                                                        : spriteIdRole;
         const bool matches = issue.target == Target::PlayerStart
-            ? dynamic_cast<PlayerStartItem *>(item) != nullptr
-            : item->data(role).isValid() && item->data(role).toULongLong() == issue.id;
+                                 ? dynamic_cast<PlayerStartItem *>(item) != nullptr
+                                 : item->data(role).isValid() && item->data(role).toULongLong() == issue.id;
         if (matches) {
             item->setSelected(true);
-            if (issue.target == Target::Wall) m_wallSideReversed = issue.reversed;
+            if (issue.target == Target::Wall) {
+                m_wallSideReversed = issue.reversed;
+            }
             centerOn(item->sceneBoundingRect().center());
             updateProperties();
             break;
@@ -1577,7 +1805,9 @@ void MapEditor::newMap()
 void MapEditor::setMode(Mode mode)
 {
     if (mode != m_mode && !settleFloatingPaste()) {
-        if (modeChanged) modeChanged(m_mode);
+        if (modeChanged) {
+            modeChanged(m_mode);
+        }
         return;
     }
     finishPendingEdit();
@@ -1588,11 +1818,12 @@ void MapEditor::setMode(Mode mode)
 
     cancelDrawing();
     m_mode = mode;
-    if (modeChanged) modeChanged(m_mode);
+    if (modeChanged) {
+        modeChanged(m_mode);
+    }
     clearSplitPreview();
     m_scene->clearSelection();
-    setDragMode(mode == Mode::Vertices || mode == Mode::Lines || mode == Mode::Sectors
-                    || mode == Mode::Sprites
+    setDragMode(mode == Mode::Vertices || mode == Mode::Lines || mode == Mode::Sectors || mode == Mode::Sprites
                     ? QGraphicsView::RubberBandDrag
                     : QGraphicsView::NoDrag);
 
@@ -1643,9 +1874,13 @@ void MapEditor::setGridSize(qreal size)
 
 void MapEditor::reorientGridToSelectedLine()
 {
-    if (m_mode != Mode::Lines || m_scene->selectedItems().size() != 1) return;
+    if (m_mode != Mode::Lines || m_scene->selectedItems().size() != 1) {
+        return;
+    }
     auto *wall = dynamic_cast<WallItem *>(m_scene->selectedItems().front());
-    if (!wall || wall->line().isNull()) return;
+    if (!wall || wall->line().isNull()) {
+        return;
+    }
     const qreal angle = std::atan2(wall->line().dy(), wall->line().dx()) * 180.0 / std::acos(-1.0);
     // Equivalent axes repeat every 90 degrees. Choose the smallest change
     // from the current orientation, including when aligning a second line.
@@ -1676,8 +1911,7 @@ void MapEditor::setZoomPercent(qreal percent)
 {
     clearSplitPreview();
     const qreal currentScale = std::abs(transform().m11());
-    const qreal targetScale = std::clamp(baseZoomScale * percent / 100.0,
-                                       minimumZoomScale, maximumZoomScale);
+    const qreal targetScale = std::clamp(baseZoomScale * percent / 100.0, minimumZoomScale, maximumZoomScale);
     const QPointF center = mapToScene(viewport()->rect().center());
     scale(targetScale / currentScale, targetScale / currentScale);
     updateScreenSizedItems();
@@ -1697,39 +1931,52 @@ void MapEditor::setZoomCallback(std::function<void(qreal)> callback)
 
 void MapEditor::setGeometryMode(GeometryMode mode)
 {
-    if (m_geometryMode == mode) return;
+    if (m_geometryMode == mode) {
+        return;
+    }
     m_geometryMode = mode;
     clearSplitPreview();
-    if (geometryModeChanged) geometryModeChanged(mode);
-    reportStatus(mode == GeometryMode::Connect
-        ? "Connect: drawing and paste attach to editable geometry."
-        : "Independent: drawing and paste keep separate geometry.");
+    if (geometryModeChanged) {
+        geometryModeChanged(mode);
+    }
+    reportStatus(mode == GeometryMode::Connect ? "Connect: drawing and paste attach to editable geometry."
+                                               : "Independent: drawing and paste keep separate geometry.");
 }
 
 std::optional<std::set<MapDocument::SectorId>> MapEditor::editingScope() const
 {
     auto scope = m_editingScope;
-    if (m_hiddenSectors.empty()) return scope;
+    if (m_hiddenSectors.empty()) {
+        return scope;
+    }
     if (!scope) {
         scope.emplace();
-        for (MapDocument::SectorId s = 0; s < m_document.sectors().size(); ++s) scope->insert(s);
+        for (MapDocument::SectorId s = 0; s < m_document.sectors().size(); ++s) {
+            scope->insert(s);
+        }
     }
-    for (auto s : m_hiddenSectors) scope->erase(s);
+    for (auto s : m_hiddenSectors) {
+        scope->erase(s);
+    }
     return scope;
 }
 
 void MapEditor::hideSelectedSectors()
 {
     if (!m_drawingPoints.empty() || m_floatingPaste) {
-        reportStatus("Finish drawing or placing the paste before hiding sectors."); return;
+        reportStatus("Finish drawing or placing the paste before hiding sectors.");
+        return;
     }
     for (auto *item : m_scene->selectedItems()) {
-        if (item->data(sectorIdRole).isValid()) m_hiddenSectors.insert(item->data(sectorIdRole).toULongLong());
+        if (item->data(sectorIdRole).isValid()) {
+            m_hiddenSectors.insert(item->data(sectorIdRole).toULongLong());
+        }
     }
     rememberScopeTopology();
     m_scene->clearSelection();
     applyEditingScope();
-    reportStatus(QString("%1 sector(s) hidden. Sectors → Show hidden sectors restores them.").arg(m_hiddenSectors.size()));
+    reportStatus(
+        QString("%1 sector(s) hidden. Sectors → Show hidden sectors restores them.").arg(m_hiddenSectors.size()));
 }
 
 void MapEditor::showHiddenSectors()
@@ -1748,18 +1995,26 @@ void MapEditor::focusSelectedHeightRange()
             lo = std::min(lo, double(sectorFloorZAt(m_document, s, p, false)));
             hi = std::max(hi, double(sectorFloorZAt(m_document, s, p)));
         }
-        return std::pair{lo,hi};
+        return std::pair{lo, hi};
     };
     for (auto *item : m_scene->selectedItems()) {
-        if (!item->data(sectorIdRole).isValid()) continue;
+        if (!item->data(sectorIdRole).isValid()) {
+            continue;
+        }
         const auto [lo, hi] = extent(item->data(sectorIdRole).toULongLong());
-        top = std::min(top, lo); bottom = std::max(bottom, hi);
+        top = std::min(top, lo);
+        bottom = std::max(bottom, hi);
     }
-    if (!std::isfinite(top)) { reportStatus("Select a sector to focus its height range."); return; }
+    if (!std::isfinite(top)) {
+        reportStatus("Select a sector to focus its height range.");
+        return;
+    }
     std::set<MapDocument::SectorId> scope;
     for (MapDocument::SectorId s = 0; s < m_document.sectors().size(); ++s) {
-        const auto [lo,hi] = extent(s);
-        if ((lo < bottom && hi > top) || (lo == top && hi == bottom)) scope.insert(s);
+        const auto [lo, hi] = extent(s);
+        if ((lo < bottom && hi > top) || (lo == top && hi == bottom)) {
+            scope.insert(s);
+        }
     }
     setEditingScope(scope);
 }
@@ -1777,18 +2032,24 @@ bool MapEditor::vertexEditable(MapDocument::VertexId id) const
 void MapEditor::rememberScopeTopology()
 {
     m_scopeTopology.clear();
-    for (const auto &sector : m_document.sectors()) { m_scopeTopology.push_back(sector.walls); }
+    for (const auto &sector : m_document.sectors()) {
+        m_scopeTopology.push_back(sector.walls);
+    }
 }
 
 bool MapEditor::setEditingScope(std::optional<std::set<MapDocument::SectorId>> sectors)
 {
-    if (!settleFloatingPaste()) return false;
+    if (!settleFloatingPaste()) {
+        return false;
+    }
     if (!m_drawingPoints.empty()) {
         reportStatus("Finish or cancel drawing before changing the editing scope.");
         return false;
     }
     finishPendingEdit();
-    if (sectors && std::any_of(sectors->begin(), sectors->end(), [this](auto s) { return s >= m_document.sectors().size(); })) {
+    if (sectors && std::any_of(sectors->begin(), sectors->end(), [this](auto s) {
+            return s >= m_document.sectors().size();
+        })) {
         reportStatus("Invalid editing scope.");
         return false;
     }
@@ -1799,30 +2060,40 @@ bool MapEditor::setEditingScope(std::optional<std::set<MapDocument::SectorId>> s
     m_scene->clearSelection();
     clearSplitPreview();
     applyEditingScope();
-    reportStatus(!m_editingScope ? "All sectors editable"
-        : m_editingScope->empty() ? "Independent drawing: no existing geometry will be attached"
-        : QString("Editing %1 sector(s); gray geometry cannot be selected. Portal and TROR constraints remain linked, including hidden geometry.").arg(m_editingScope->size()));
+    reportStatus(
+        !m_editingScope ? "All sectors editable"
+        : m_editingScope->empty()
+            ? "Independent drawing: no existing geometry will be attached"
+            : QString(
+                  "Editing %1 sector(s); gray geometry cannot be selected. Portal and TROR constraints remain linked, including hidden geometry.")
+                  .arg(m_editingScope->size()));
     return true;
 }
 
 void MapEditor::applyEditingScope()
 {
-    if (trorLayersChanged) trorLayersChanged();
+    if (trorLayersChanged) {
+        trorLayersChanged();
+    }
     if (editingScopeChanged) {
-        QString text = !m_editingScope ? "All sectors" : m_editingScope->empty() ? "Independent drawing"
-            : QString("%1 editable sector(s)").arg(m_editingScope->size());
+        QString text = !m_editingScope           ? "All sectors"
+                       : m_editingScope->empty() ? "Independent drawing"
+                                                 : QString("%1 editable sector(s)").arg(m_editingScope->size());
         if (m_editingScope && m_editingScope->size() == 1) {
             const auto id = *m_editingScope->begin();
             if (id < m_document.sectors().size()) {
                 const auto &s = m_document.sectors()[id];
                 if (s.ceilingBunch || s.floorBunch) {
-                    text += QString(" · Sector %1 · TROR ↑%2 ↓%3").arg(id)
-                        .arg(s.ceilingBunch ? QString::number(*s.ceilingBunch) : "—")
-                        .arg(s.floorBunch ? QString::number(*s.floorBunch) : "—");
+                    text += QString(" · Sector %1 · TROR ↑%2 ↓%3")
+                                .arg(id)
+                                .arg(s.ceilingBunch ? QString::number(*s.ceilingBunch) : "—")
+                                .arg(s.floorBunch ? QString::number(*s.floorBunch) : "—");
                 }
             }
         }
-        if (!m_hiddenSectors.empty()) text += QString(" · %1 hidden").arg(m_hiddenSectors.size());
+        if (!m_hiddenSectors.empty()) {
+            text += QString(" · %1 hidden").arg(m_hiddenSectors.size());
+        }
         editingScopeChanged(text);
     }
     const auto scope = editingScope();
@@ -1843,27 +2114,35 @@ void MapEditor::applyEditingScope()
         }
     }
     const auto memberState = [&](std::optional<MapDocument::SectorId> sector, const QPointF &position) {
-        if (!scope && m_hiddenSectors.empty()) return std::pair{true, true};
-        if (sector) return std::pair{!scope || scope->count(*sector) != 0, !m_hiddenSectors.count(*sector)};
+        if (!scope && m_hiddenSectors.empty()) {
+            return std::pair{true, true};
+        }
+        if (sector) {
+            return std::pair{!scope || scope->count(*sector) != 0, !m_hiddenSectors.count(*sector)};
+        }
         const auto candidates = m_document.sectorsAt(position);
         const bool editable = !scope || (candidates.size() == 1 && scope->count(candidates.front()));
-        const bool shown = candidates.empty() || std::any_of(candidates.begin(), candidates.end(),
-            [&](auto s) { return !m_hiddenSectors.count(s); });
+        const bool shown = candidates.empty() || std::any_of(candidates.begin(), candidates.end(), [&](auto s) {
+                               return !m_hiddenSectors.count(s);
+                           });
         return std::pair{editable, shown};
     };
     for (auto *item : m_scene->items()) {
         bool editable = true, visible = true;
         if (auto *wall = dynamic_cast<WallItem *>(item)) {
             const auto id = item->data(wallIdRole).toULongLong();
-            editable = wallEditable(id); visible = shownWalls[id];
+            editable = wallEditable(id);
+            visible = shownWalls[id];
             wall->setInteractive(editable && m_mode == Mode::Lines);
         } else if (auto *vertex = dynamic_cast<VertexItem *>(item)) {
             const auto id = item->data(vertexIdRole).toULongLong();
-            editable = vertexEditable(id); visible = shownVertices[id];
+            editable = vertexEditable(id);
+            visible = shownVertices[id];
             vertex->setInteractive(editable && m_mode == Mode::Vertices);
         } else if (auto *sector = dynamic_cast<SectorItem *>(item)) {
             const auto id = item->data(sectorIdRole).toULongLong();
-            editable = !scope || scope->count(id); visible = !m_hiddenSectors.count(id);
+            editable = !scope || scope->count(id);
+            visible = !m_hiddenSectors.count(id);
             sector->setInteractive(editable && m_mode == Mode::Sectors);
         } else if (auto *spriteItem = dynamic_cast<SpriteItem *>(item)) {
             const auto &sprite = m_document.sprites()[item->data(spriteIdRole).toULongLong()];
@@ -1871,10 +2150,15 @@ void MapEditor::applyEditingScope()
             visible = visible && (m_spritesVisible || m_mode == Mode::Sprites);
             spriteItem->setInteractive(editable && m_mode == Mode::Sprites);
         } else if (auto *player = dynamic_cast<PlayerStartItem *>(item)) {
-            std::tie(editable, visible) = memberState(m_document.playerStart().sectorId, m_document.playerStart().position);
+            std::tie(editable, visible) =
+                memberState(m_document.playerStart().sectorId, m_document.playerStart().position);
             player->setInteractive(editable && m_mode == Mode::Sprites);
-        } else { continue; }
-        if (!editable || !visible) item->setSelected(false);
+        } else {
+            continue;
+        }
+        if (!editable || !visible) {
+            item->setSelected(false);
+        }
         item->setEnabled(editable);
         item->setOpacity(editable ? 1.0 : 0.18);
         item->setVisible(visible);
@@ -1892,23 +2176,38 @@ void MapEditor::clearEditingScope()
 
 std::optional<MapDocument::SectorId> MapEditor::trorTarget()
 {
-    if (!m_drawingPoints.empty()) { reportStatus("Finish or cancel drawing first."); return std::nullopt; }
+    if (!m_drawingPoints.empty()) {
+        reportStatus("Finish or cancel drawing first.");
+        return std::nullopt;
+    }
     finishPendingEdit();
     std::set<MapDocument::SectorId> candidates;
     for (auto *item : m_scene->selectedItems()) {
-        if (dynamic_cast<SectorItem *>(item)) { candidates.insert(item->data(sectorIdRole).toULongLong()); }
+        if (dynamic_cast<SectorItem *>(item)) {
+            candidates.insert(item->data(sectorIdRole).toULongLong());
+        }
     }
-    if (candidates.empty() && m_editingScope) { candidates = *m_editingScope; }
-    if (candidates.empty()) { reportStatus("Select a sector in Sectors mode, or isolate its layer first."); return std::nullopt; }
-    if (candidates.size() == 1) { return *candidates.begin(); }
+    if (candidates.empty() && m_editingScope) {
+        candidates = *m_editingScope;
+    }
+    if (candidates.empty()) {
+        reportStatus("Select a sector in Sectors mode, or isolate its layer first.");
+        return std::nullopt;
+    }
+    if (candidates.size() == 1) {
+        return *candidates.begin();
+    }
     QStringList choices;
     for (auto id : candidates) {
         const auto &s = m_document.sectors()[id];
         choices.append(QString("Sector %1 — ceiling %2, floor %3").arg(id).arg(s.ceilingz).arg(s.floorz));
     }
     bool ok = false;
-    const auto choice = QInputDialog::getItem(this, "TROR sector", "Choose a sector on the active layer:", choices, 0, false, &ok);
-    if (!ok) { return std::nullopt; }
+    const auto choice =
+        QInputDialog::getItem(this, "TROR sector", "Choose a sector on the active layer:", choices, 0, false, &ok);
+    if (!ok) {
+        return std::nullopt;
+    }
     return *std::next(candidates.begin(), choices.indexOf(choice));
 }
 
@@ -1917,30 +2216,46 @@ std::vector<MapEditor::TrorLayer> MapEditor::trorLayers()
     const auto &sectors = m_document.sectors();
     std::set<MapDocument::SectorId> owners;
     const auto addWall = [&](MapDocument::WallId id) {
-        if (id >= m_document.walls().size()) return;
+        if (id >= m_document.walls().size()) {
+            return;
+        }
         const auto &wall = m_document.walls()[id];
-        if (wall.forwardSector) owners.insert(*wall.forwardSector);
-        if (wall.reverseSector) owners.insert(*wall.reverseSector);
+        if (wall.forwardSector) {
+            owners.insert(*wall.forwardSector);
+        }
+        if (wall.reverseSector) {
+            owners.insert(*wall.reverseSector);
+        }
     };
     const auto addObject = [&](const auto &object) {
-        if (object.sectorId) owners.insert(*object.sectorId);
-        else {
+        if (object.sectorId) {
+            owners.insert(*object.sectorId);
+        } else {
             const auto candidates = m_document.sectorsAt(object.position);
             owners.insert(candidates.begin(), candidates.end());
         }
     };
     for (auto *item : m_scene->selectedItems()) {
-        if (dynamic_cast<SectorItem *>(item)) owners.insert(item->data(sectorIdRole).toULongLong());
-        else if (dynamic_cast<WallItem *>(item)) addWall(item->data(wallIdRole).toULongLong());
-        else if (dynamic_cast<VertexItem *>(item)) {
+        if (dynamic_cast<SectorItem *>(item)) {
+            owners.insert(item->data(sectorIdRole).toULongLong());
+        } else if (dynamic_cast<WallItem *>(item)) {
+            addWall(item->data(wallIdRole).toULongLong());
+        } else if (dynamic_cast<VertexItem *>(item)) {
             const auto vertex = item->data(vertexIdRole).toULongLong();
-            for (std::size_t id = 0; id < sectors.size(); ++id)
-                if (std::find(sectors[id].vertices.begin(), sectors[id].vertices.end(), vertex) != sectors[id].vertices.end())
+            for (std::size_t id = 0; id < sectors.size(); ++id) {
+                if (std::find(sectors[id].vertices.begin(), sectors[id].vertices.end(), vertex)
+                    != sectors[id].vertices.end()) {
                     owners.insert(id);
+                }
+            }
         } else if (dynamic_cast<SpriteItem *>(item)) {
             const auto id = item->data(spriteIdRole).toULongLong();
-            if (id < m_document.sprites().size()) addObject(m_document.sprites()[id]);
-        } else if (dynamic_cast<PlayerStartItem *>(item)) addObject(m_document.playerStart());
+            if (id < m_document.sprites().size()) {
+                addObject(m_document.sprites()[id]);
+            }
+        } else if (dynamic_cast<PlayerStartItem *>(item)) {
+            addObject(m_document.playerStart());
+        }
     }
     if (m_mode == Mode::Sectors && !owners.empty()) {
         m_trorLayerSeed = m_sectorSelectionOrder.empty() ? *owners.begin() : m_sectorSelectionOrder.front();
@@ -1955,10 +2270,14 @@ std::vector<MapEditor::TrorLayer> MapEditor::trorLayers()
     std::vector<TrorLayer> layers;
     std::map<MapDocument::SectorId, std::size_t> membership;
     const auto addLayer = [&](MapDocument::SectorId seed) {
-        if (membership.count(seed)) return;
+        if (membership.count(seed)) {
+            return;
+        }
         TrorLayer layer;
         layer.sectors = m_document.layerSectors(seed);
-        for (auto id : layer.sectors) membership[id] = layers.size();
+        for (auto id : layer.sectors) {
+            membership[id] = layers.size();
+        }
         layers.push_back(std::move(layer));
     };
     addLayer(*m_trorLayerSeed);
@@ -1977,8 +2296,9 @@ std::vector<MapEditor::TrorLayer> MapEditor::trorLayers()
             }
         }
     }
-    if (!connected || (!owners.empty() && std::none_of(owners.begin(), owners.end(),
-                                                       [&](auto id) { return membership.count(id); }))) {
+    if (!connected || (!owners.empty() && std::none_of(owners.begin(), owners.end(), [&](auto id) {
+            return membership.count(id);
+        }))) {
         m_trorLayerSeed.reset();
         return {};
     }
@@ -1994,9 +2314,11 @@ std::vector<MapEditor::TrorLayer> MapEditor::trorLayers()
             const auto length = std::hypot(d.x(), d.y());
             for (auto vertex : sector.vertices) {
                 const auto p = m_document.vertices()[vertex].position - a;
-                const auto distance = length > 0 ? (d.x()*p.y() - d.y()*p.x()) / (256 * length) : 0;
-                layer.ceilingZ = std::min(layer.ceilingZ, sector.ceilingz + ((sector.ceilingstat & 2) ? sector.ceilingheinum * distance : 0));
-                layer.floorZ = std::max(layer.floorZ, sector.floorz + ((sector.floorstat & 2) ? sector.floorheinum * distance : 0));
+                const auto distance = length > 0 ? (d.x() * p.y() - d.y() * p.x()) / (256 * length) : 0;
+                layer.ceilingZ = std::min(
+                    layer.ceilingZ, sector.ceilingz + ((sector.ceilingstat & 2) ? sector.ceilingheinum * distance : 0));
+                layer.floorZ = std::max(layer.floorZ,
+                                        sector.floorz + ((sector.floorstat & 2) ? sector.floorheinum * distance : 0));
             }
         }
     }
@@ -2004,19 +2326,28 @@ std::vector<MapEditor::TrorLayer> MapEditor::trorLayers()
     // Cyclic connections fall back to height and sector ID for a stable display.
     std::vector<TrorLayer> ordered;
     std::set<std::size_t> remaining;
-    for (std::size_t i = 0; i < layers.size(); ++i) remaining.insert(i);
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        remaining.insert(i);
+    }
     const auto higher = [&](std::size_t a, std::size_t b) {
         return layers[a].ceilingZ != layers[b].ceilingZ ? layers[a].ceilingZ < layers[b].ceilingZ
-            : *layers[a].sectors.begin() < *layers[b].sectors.begin();
+                                                        : *layers[a].sectors.begin() < *layers[b].sectors.begin();
     };
     while (!remaining.empty()) {
         std::optional<std::size_t> next;
         for (auto i : remaining) {
-            if (std::any_of(layers[i].above.begin(), layers[i].above.end(),
-                           [&](auto id) { return membership.at(id) != i && remaining.count(membership.at(id)); })) continue;
-            if (!next || higher(i, *next)) next = i;
+            if (std::any_of(layers[i].above.begin(), layers[i].above.end(), [&](auto id) {
+                    return membership.at(id) != i && remaining.count(membership.at(id));
+                })) {
+                continue;
+            }
+            if (!next || higher(i, *next)) {
+                next = i;
+            }
         }
-        if (!next) next = *std::min_element(remaining.begin(), remaining.end(), higher);
+        if (!next) {
+            next = *std::min_element(remaining.begin(), remaining.end(), higher);
+        }
         ordered.push_back(layers[*next]);
         remaining.erase(*next);
     }
@@ -2026,26 +2357,41 @@ std::vector<MapEditor::TrorLayer> MapEditor::trorLayers()
 bool MapEditor::activateTrorLayer(MapDocument::SectorId seed)
 {
     const auto layers = trorLayers();
-    const auto layer = std::find_if(layers.begin(), layers.end(), [&](const auto &entry) { return entry.sectors.count(seed); });
-    if (layer == layers.end()) return false;
-    if (!setEditingScope(layer->sectors)) return false;
+    const auto layer = std::find_if(layers.begin(), layers.end(), [&](const auto &entry) {
+        return entry.sectors.count(seed);
+    });
+    if (layer == layers.end()) {
+        return false;
+    }
+    if (!setEditingScope(layer->sectors)) {
+        return false;
+    }
     m_trorLayerSeed = seed;
-    if (trorLayersChanged) trorLayersChanged();
+    if (trorLayersChanged) {
+        trorLayersChanged();
+    }
     return true;
 }
 
 void MapEditor::isolateCurrentLayer()
 {
     const auto id = trorTarget();
-    if (id) { setEditingScope(m_document.layerSectors(*id)); }
+    if (id) {
+        setEditingScope(m_document.layerSectors(*id));
+    }
 }
 
 void MapEditor::goTrorLayer(bool floor)
 {
     const auto id = trorTarget();
-    if (!id) { return; }
+    if (!id) {
+        return;
+    }
     const auto peers = m_document.verticalNeighbors(*id, floor);
-    if (peers.empty()) { reportStatus("No TROR connection in that direction."); return; }
+    if (peers.empty()) {
+        reportStatus("No TROR connection in that direction.");
+        return;
+    }
     std::set<MapDocument::SectorId> layer;
     for (auto peer : peers) {
         const auto component = m_document.layerSectors(peer);
@@ -2053,53 +2399,89 @@ void MapEditor::goTrorLayer(bool floor)
     }
     setEditingScope(std::move(layer));
     reportStatus(QString("TROR: editing the layer %1 sector %2. Linked boundaries remain constrained.")
-        .arg(floor ? "below" : "above").arg(*id));
+                     .arg(floor ? "below" : "above")
+                     .arg(*id));
 }
 
 void MapEditor::extendSelectedTror(bool floor)
 {
     const auto id = trorTarget();
-    if (!id) { return; }
+    if (!id) {
+        return;
+    }
     bool ok = false;
-    const int height = QInputDialog::getInt(this, "Extend TROR sector",
+    const int height = QInputDialog::getInt(
+        this, "Extend TROR sector",
         "New room height (Build Z units):\nTROR reserves interface X panning and linked wall lotag/extra; those fields will be reset.",
         32768, 1, 1048576, 1024, &ok);
-    if (!ok) { return; }
+    if (!ok) {
+        return;
+    }
     Edit edit(this, floor ? "Extend TROR floor" : "Extend TROR ceiling");
     QString error;
     const auto created = m_document.extendTror(*id, floor, height, error);
-    if (!created) { reportStatus(error); return; }
+    if (!created) {
+        reportStatus(error);
+        return;
+    }
     m_editingScope = m_document.layerSectors(*created);
     rememberScopeTopology();
-    rebuildScene(); updateProperties();
+    rebuildScene();
+    updateProperties();
     reportStatus(QString("TROR sector %1 created and isolated. Use Layer above/below to navigate.").arg(*created));
 }
 
 void MapEditor::connectSelectedTror()
 {
-    if (!m_drawingPoints.empty()) { reportStatus("Finish or cancel drawing first."); return; }
+    if (!m_drawingPoints.empty()) {
+        reportStatus("Finish or cancel drawing first.");
+        return;
+    }
     finishPendingEdit();
-    if (m_sectorSelectionOrder.size() != 2) { reportStatus("Select two matching sectors in Sectors mode first (show both layers)."); return; }
-    if (QMessageBox::question(this, "Join TROR surfaces",
-        "Connect the matching floor and ceiling? Version 9 uses their X panning and the linked walls' upper lotag/lower extra fields for TROR; those values will be reset.") != QMessageBox::Yes) { return; }
+    if (m_sectorSelectionOrder.size() != 2) {
+        reportStatus("Select two matching sectors in Sectors mode first (show both layers).");
+        return;
+    }
+    if (QMessageBox::question(
+            this, "Join TROR surfaces",
+            "Connect the matching floor and ceiling? Version 9 uses their X panning and the linked walls' upper lotag/lower extra fields for TROR; those values will be reset.")
+        != QMessageBox::Yes) {
+        return;
+    }
     Edit edit(this, "Join TROR surfaces");
     QString error;
     const auto a = m_sectorSelectionOrder[0], b = m_sectorSelectionOrder[1];
-    if (!m_document.connectTror(a,b,error) && !m_document.connectTror(b,a,error)) { reportStatus(error); return; }
-    rememberScopeTopology(); rebuildScene(); updateProperties();
+    if (!m_document.connectTror(a, b, error) && !m_document.connectTror(b, a, error)) {
+        reportStatus(error);
+        return;
+    }
+    rememberScopeTopology();
+    rebuildScene();
+    updateProperties();
     reportStatus("TROR surfaces connected. Save will use version 9.");
 }
 
 void MapEditor::disconnectSelectedTror(bool floor)
 {
     const auto id = trorTarget();
-    if (!id) { return; }
-    if (QMessageBox::question(this, "Disconnect TROR bunch",
-        "Disconnect every floor and ceiling in this bunch? The rooms remain, but the connecting planes will become solid.") != QMessageBox::Yes) { return; }
+    if (!id) {
+        return;
+    }
+    if (QMessageBox::question(
+            this, "Disconnect TROR bunch",
+            "Disconnect every floor and ceiling in this bunch? The rooms remain, but the connecting planes will become solid.")
+        != QMessageBox::Yes) {
+        return;
+    }
     Edit edit(this, "Disconnect TROR bunch");
     QString error;
-    if (!m_document.disconnectTror(*id,floor,error)) { reportStatus(error); return; }
-    rebuildScene(); updateProperties(); reportStatus("TROR bunch disconnected; geometry preserved.");
+    if (!m_document.disconnectTror(*id, floor, error)) {
+        reportStatus(error);
+        return;
+    }
+    rebuildScene();
+    updateProperties();
+    reportStatus("TROR bunch disconnected; geometry preserved.");
 }
 
 void MapEditor::drawIndependentSector()
@@ -2112,9 +2494,14 @@ void MapEditor::isolateSelectedSectors()
 {
     std::set<MapDocument::SectorId> sectors;
     for (auto *item : m_scene->selectedItems()) {
-        if (dynamic_cast<SectorItem *>(item)) { sectors.insert(item->data(sectorIdRole).toULongLong()); }
+        if (dynamic_cast<SectorItem *>(item)) {
+            sectors.insert(item->data(sectorIdRole).toULongLong());
+        }
     }
-    if (sectors.empty()) { reportStatus("Select the sectors to isolate in Sectors mode first."); return; }
+    if (sectors.empty()) {
+        reportStatus("Select the sectors to isolate in Sectors mode first.");
+        return;
+    }
     setEditingScope(std::move(sectors));
 }
 
@@ -2135,7 +2522,9 @@ void MapEditor::filterEditingHeight()
     dialog.setWindowTitle("Editable height range (Build Z)");
     QFormLayout layout(&dialog);
     QSpinBox top, bottom;
-    for (auto *box : {&top, &bottom}) { box->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max()); }
+    for (auto *box : {&top, &bottom}) {
+        box->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+    }
     top.setValue(-8192);
     bottom.setValue(0);
     layout.addRow("Top Z (smaller):", &top);
@@ -2144,8 +2533,13 @@ void MapEditor::filterEditingHeight()
     layout.addRow(&buttons);
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted) { return; }
-    if (top.value() >= bottom.value()) { reportStatus("Top Z must be smaller than bottom Z."); return; }
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    if (top.value() >= bottom.value()) {
+        reportStatus("Top Z must be smaller than bottom Z.");
+        return;
+    }
     std::set<MapDocument::SectorId> sectors;
     for (std::size_t s = 0; s < m_document.sectors().size(); ++s) {
         // Conservative bounds include all sloped endpoints, not just base Z.
@@ -2155,37 +2549,54 @@ void MapEditor::filterEditingHeight()
             ceiling = std::min(ceiling, double(sectorFloorZAt(m_document, s, p, false)));
             floor = std::max(floor, double(sectorFloorZAt(m_document, s, p)));
         }
-        if (ceiling < bottom.value() && floor > top.value()) { sectors.insert(s); }
+        if (ceiling < bottom.value() && floor > top.value()) {
+            sectors.insert(s);
+        }
     }
-    if (sectors.empty()) { reportStatus("No sectors intersect that height range; scope unchanged."); return; }
+    if (sectors.empty()) {
+        reportStatus("No sectors intersect that height range; scope unchanged.");
+        return;
+    }
     setEditingScope(std::move(sectors));
 }
 
 bool MapEditor::resolveDrawingScope(const QPointF &position)
 {
-    if (!m_drawingPoints.empty() || (m_mode == Mode::Draw && m_geometryMode == GeometryMode::Independent)) { return true; }
+    if (!m_drawingPoints.empty() || (m_mode == Mode::Draw && m_geometryMode == GeometryMode::Independent)) {
+        return true;
+    }
     const auto scope = editingScope();
     auto candidates = m_document.sectorsAt(position);
-    candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&scope](auto s) {
-        return scope && !scope->count(s);
-    }), candidates.end());
-    if (candidates.size() < 2) { return true; }
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                    [&scope](auto s) {
+                                        return scope && !scope->count(s);
+                                    }),
+                     candidates.end());
+    if (candidates.size() < 2) {
+        return true;
+    }
     QStringList choices;
     for (const auto s : candidates) {
         const auto &sector = m_document.sectors()[s];
         choices.append(QString("Sector %1 — ceiling %2, floor %3").arg(s).arg(sector.ceilingz).arg(sector.floorz));
     }
     bool ok = false;
-    const auto choice = QInputDialog::getItem(this, "Choose drawing target",
-        "Multiple sectors meet here. Which sector should drawing attach to?\nOther sectors will be grayed out; use Sectors → Show all sectors to reset.", choices, 0, false, &ok);
+    const auto choice = QInputDialog::getItem(
+        this, "Choose drawing target",
+        "Multiple sectors meet here. Which sector should drawing attach to?\nOther sectors will be grayed out; use Sectors → Show all sectors to reset.",
+        choices, 0, false, &ok);
     return ok && setEditingScope(std::set<MapDocument::SectorId>{candidates[choices.indexOf(choice)]});
 }
 
 QList<QGraphicsItem *> MapEditor::pickItems(const QPoint &position) const
 {
-    if (m_resolvedPick) return {m_resolvedPick};
+    if (m_resolvedPick) {
+        return {m_resolvedPick};
+    }
     auto hits = items(position);
-    hits.removeIf([](auto *item) { return !item->isEnabled(); });
+    hits.removeIf([](auto *item) {
+        return !item->isEnabled();
+    });
     return hits;
 }
 
@@ -2193,27 +2604,36 @@ bool MapEditor::resolveAmbiguousPick(const QPoint &position)
 {
     QList<QGraphicsItem *> candidates;
     QStringList labels;
-    const int role = m_mode == Mode::Sectors ? sectorIdRole : m_mode == Mode::Lines ? wallIdRole
-        : m_mode == Mode::Vertices ? vertexIdRole : spriteIdRole;
+    const int role = m_mode == Mode::Sectors    ? sectorIdRole
+                     : m_mode == Mode::Lines    ? wallIdRole
+                     : m_mode == Mode::Vertices ? vertexIdRole
+                                                : spriteIdRole;
     for (auto *item : items(position)) {
-        if (!item->isEnabled() || !item->data(role).isValid()) { continue; }
+        if (!item->isEnabled() || !item->data(role).isValid()) {
+            continue;
+        }
         candidates.append(item);
         const auto id = item->data(role).toULongLong();
-        QString label = QString("%1 %2").arg(m_mode == Mode::Sectors ? "Sector" : m_mode == Mode::Lines ? "Wall"
-            : m_mode == Mode::Vertices ? "Vertex" : "Sprite").arg(id);
+        QString label = QString("%1 %2")
+                            .arg(m_mode == Mode::Sectors    ? "Sector"
+                                 : m_mode == Mode::Lines    ? "Wall"
+                                 : m_mode == Mode::Vertices ? "Vertex"
+                                                            : "Sprite")
+                            .arg(id);
         if (m_mode == Mode::Sectors) {
             const auto &s = m_document.sectors()[id];
             label += QString(" — ceiling %1, floor %2").arg(s.ceilingz).arg(s.floorz);
         } else if (m_mode == Mode::Sprites) {
             const auto &sprite = m_document.sprites()[id];
             label += QString(" — sector %1, Z %2")
-                .arg(sprite.sectorId ? QString::number(*sprite.sectorId) : "unassigned").arg(sprite.z);
+                         .arg(sprite.sectorId ? QString::number(*sprite.sectorId) : "unassigned")
+                         .arg(sprite.z);
         } else {
             QStringList owners;
             for (std::size_t s = 0; s < m_document.sectors().size(); ++s) {
                 const auto &sector = m_document.sectors()[s];
                 const auto &ids = m_mode == Mode::Lines ? sector.walls : sector.vertices;
-                if (std::find(ids.begin(),ids.end(),id) != ids.end()) {
+                if (std::find(ids.begin(), ids.end(), id) != ids.end()) {
                     owners.append(QString("sector %1 (Z %2…%3)").arg(s).arg(sector.ceilingz).arg(sector.floorz));
                 }
             }
@@ -2221,7 +2641,9 @@ bool MapEditor::resolveAmbiguousPick(const QPoint &position)
         }
         labels.append(label);
     }
-    if (candidates.size() < 2) { return true; }
+    if (candidates.size() < 2) {
+        return true;
+    }
     QInputDialog dialog(this);
     dialog.setWindowTitle("Choose edit target");
     dialog.setLabelText("Several objects are under the pointer. Preview a target, then choose an action:");
@@ -2235,21 +2657,30 @@ bool MapEditor::resolveAmbiguousPick(const QPoint &position)
     operation.addItems({"Edit this sector", "Hide this sector", "Isolate this layer"});
     if (m_mode == Mode::Sectors) {
         auto *layout = qobject_cast<QVBoxLayout *>(dialog.layout());
-        if (layout) layout->insertWidget(layout->count() - 1, &operation);
-        else dialog.layout()->addWidget(&operation);
-    } else operation.hide();
-    auto *preview = m_scene->addPath({}, cosmeticPen(hoverColor, 2), QColor(80,210,255,80));
+        if (layout) {
+            layout->insertWidget(layout->count() - 1, &operation);
+        } else {
+            dialog.layout()->addWidget(&operation);
+        }
+    } else {
+        operation.hide();
+    }
+    auto *preview = m_scene->addPath({}, cosmeticPen(hoverColor, 2), QColor(80, 210, 255, 80));
     preview->setZValue(25);
     preview->setAcceptedMouseButtons(Qt::NoButton);
     const auto update = [&](const QString &text) {
         const auto index = labels.indexOf(text);
-        if (index >= 0) preview->setPath(candidates[index]->mapToScene(candidates[index]->shape()));
+        if (index >= 0) {
+            preview->setPath(candidates[index]->mapToScene(candidates[index]->shape()));
+        }
     };
     connect(&dialog, &QInputDialog::textValueChanged, &dialog, update);
     update(labels.front());
     const bool accepted = dialog.exec() == QDialog::Accepted;
     delete preview;
-    if (!accepted) return false;
+    if (!accepted) {
+        return false;
+    }
     auto *target = candidates[labels.indexOf(dialog.textValue())];
     if (m_mode == Mode::Sectors && operation.currentIndex() != 0) {
         const auto id = target->data(sectorIdRole).toULongLong();
@@ -2268,19 +2699,27 @@ bool MapEditor::resolveAmbiguousPick(const QPoint &position)
 
 std::optional<QPointF> MapEditor::axisOrigin() const
 {
-    if (m_transformGesture && m_transformGesture->pickingPivot) return m_axisPivotOrigin;
-    if (m_floatingPaste && (m_floatingPaste->following || m_floatingPaste->dragging))
+    if (m_transformGesture && m_transformGesture->pickingPivot) {
+        return m_axisPivotOrigin;
+    }
+    if (m_floatingPaste && (m_floatingPaste->following || m_floatingPaste->dragging)) {
         return m_floatingPaste->anchor + m_floatingPaste->dragOffset;
-    if (m_draggingVertices || m_draggingSprites || m_keyboardMove) return m_vertexDragAnchor;
-    if (m_mode == Mode::Draw && m_drawTool == DrawTool::Freeform && !m_drawingPoints.empty())
+    }
+    if (m_draggingVertices || m_draggingSprites || m_keyboardMove) {
+        return m_vertexDragAnchor;
+    }
+    if (m_mode == Mode::Draw && m_drawTool == DrawTool::Freeform && !m_drawingPoints.empty()) {
         return m_drawingPoints.back();
+    }
     return std::nullopt;
 }
 
 QPointF MapEditor::constrainPoint(QPointF point, QPointF origin, bool snap) const
 {
-    if (m_axisConstraint == AxisConstraint::None) return snap ? m_scene->snapToGrid(point) : point;
-    const QPointF direction = m_axisConstraint == AxisConstraint::X ? QPointF(1,0) : QPointF(0,1);
+    if (m_axisConstraint == AxisConstraint::None) {
+        return snap ? m_scene->snapToGrid(point) : point;
+    }
+    const QPointF direction = m_axisConstraint == AxisConstraint::X ? QPointF(1, 0) : QPointF(0, 1);
     qreal distance = QPointF::dotProduct(point - origin, direction);
     if (snap) {
         // Intersect the map-axis guide with the nearest grid line. Choosing
@@ -2300,7 +2739,9 @@ void MapEditor::clearAxisConstraint()
 {
     const bool wasConstrained = m_axisConstraint != AxisConstraint::None;
     m_axisConstraint = AxisConstraint::None;
-    if (wasConstrained) reportStatus("Axis constraint off.");
+    if (wasConstrained) {
+        reportStatus("Axis constraint off.");
+    }
     viewport()->update();
 }
 
@@ -2318,29 +2759,48 @@ QPointF MapEditor::snappedPosition(const QPoint &viewportPosition, bool disableS
                 qreal distance = tolerance;
                 bool found = false;
                 const auto consider = [&](QPointF p) {
-                    if (QLineF(p, constrainPoint(p, *origin, false)).length() > 0.00001) return;
+                    if (QLineF(p, constrainPoint(p, *origin, false)).length() > 0.00001) {
+                        return;
+                    }
                     const auto d = QLineF(p, projected).length();
-                    if (d <= distance) { nearest = p; distance = d; found = true; }
+                    if (d <= distance) {
+                        nearest = p;
+                        distance = d;
+                        found = true;
+                    }
                 };
-                for (std::size_t id = 0; id < m_document.vertices().size(); ++id)
-                    if (vertexEditable(id)) consider(m_document.vertices()[id].position);
-                for (const auto &point : m_drawingPoints) consider(point);
+                for (std::size_t id = 0; id < m_document.vertices().size(); ++id) {
+                    if (vertexEditable(id)) {
+                        consider(m_document.vertices()[id].position);
+                    }
+                }
+                for (const auto &point : m_drawingPoints) {
+                    consider(point);
+                }
                 // An axis-constrained drawing segment can still meet a wall
                 // exactly, including a diagonal wall between grid crossings.
                 if (m_mode == Mode::Draw && !found) {
                     for (std::size_t id = 0; id < m_document.walls().size(); ++id) {
-                        if (!wallEditable(id)) continue;
+                        if (!wallEditable(id)) {
+                            continue;
+                        }
                         const auto &wall = m_document.walls()[id];
                         const auto a = m_document.vertices()[wall.start].position;
                         const auto d = m_document.vertices()[wall.end].position - a;
                         const bool alongX = m_axisConstraint == AxisConstraint::X;
                         const auto extent = alongX ? d.y() : d.x();
-                        if (std::abs(extent) < 0.00001) continue;
+                        if (std::abs(extent) < 0.00001) {
+                            continue;
+                        }
                         const auto t = ((alongX ? origin->y() : origin->x()) - (alongX ? a.y() : a.x())) / extent;
-                        if (t >= 0 && t <= 1) consider(a + t * d);
+                        if (t >= 0 && t <= 1) {
+                            consider(a + t * d);
+                        }
                     }
                 }
-                if (found) return nearest;
+                if (found) {
+                    return nearest;
+                }
             }
             return constrainPoint(scenePosition, *origin, !disableSnapping);
         }
@@ -2357,7 +2817,9 @@ QPointF MapEditor::snappedPosition(const QPoint &viewportPosition, bool disableS
     QPointF result;
     bool foundVertex = false;
     for (std::size_t id = 0; id < m_document.vertices().size(); ++id) {
-        if (!vertexEditable(id)) { continue; }
+        if (!vertexEditable(id)) {
+            continue;
+        }
         const auto &vertex = m_document.vertices()[id];
         const qreal distance = QLineF(scenePosition, vertex.position).length();
         if (distance <= nearestDistance) {
@@ -2390,7 +2852,10 @@ void MapEditor::copySelectedSectors()
         reportStatus("Floating sectors copied.");
         return;
     }
-    if (m_mode != Mode::Sectors) { reportStatus("Switch to Sectors mode to copy sectors."); return; }
+    if (m_mode != Mode::Sectors) {
+        reportStatus("Switch to Sectors mode to copy sectors.");
+        return;
+    }
     QString error;
     MapDocument fragment;
     if (!m_document.copySectors(m_sectorSelectionOrder, fragment, error)) {
@@ -2403,8 +2868,13 @@ void MapEditor::copySelectedSectors()
 
 void MapEditor::pasteCopiedSectors()
 {
-    if (!m_sectorClipboard) { reportStatus("No copied sectors to paste."); return; }
-    if (!settleFloatingPaste()) return;
+    if (!m_sectorClipboard) {
+        reportStatus("No copied sectors to paste.");
+        return;
+    }
+    if (!settleFloatingPaste()) {
+        return;
+    }
     finishPendingEdit();
     setMode(Mode::Sectors);
     clearSplitPreview();
@@ -2423,7 +2893,9 @@ void MapEditor::pasteCopiedSectors()
 
 void MapEditor::updateFloatingPaste()
 {
-    if (!m_floatingPaste) return;
+    if (!m_floatingPaste) {
+        return;
+    }
     if (!m_floatingPasteItem) {
         QPainterPath path;
         // Union sector fills so overlapping TROR layers remain pickable.
@@ -2432,10 +2904,15 @@ void MapEditor::updateFloatingPaste()
             outline.setFillRule(Qt::OddEvenFill);
             for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
                 const auto p = m_floatingPaste->fragment.vertices()[sector.vertices[i]].position;
-                if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end())
+                if (i == 0
+                    || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
                     outline.moveTo(p);
-                else outline.lineTo(p);
-                if (sector.nextWallIndex(i) <= i) outline.closeSubpath();
+                } else {
+                    outline.lineTo(p);
+                }
+                if (sector.nextWallIndex(i) <= i) {
+                    outline.closeSubpath();
+                }
             }
             path = path.united(outline);
         }
@@ -2476,13 +2953,19 @@ void MapEditor::cancelFloatingPaste()
 
 bool MapEditor::settleFloatingPaste(QString *failure)
 {
-    if (!m_floatingPaste) return true;
+    if (!m_floatingPaste) {
+        return true;
+    }
     QString error;
     MapDocument candidate = m_document;
     if (!candidate.pasteSectors(m_floatingPaste->fragment, m_floatingPaste->offset, error,
                                 m_geometryMode == GeometryMode::Connect, editingScope())) {
-        if (failure) *failure = error;
-        if (m_floatingPasteItem) m_floatingPasteItem->setSelected(true);
+        if (failure) {
+            *failure = error;
+        }
+        if (m_floatingPasteItem) {
+            m_floatingPasteItem->setSelected(true);
+        }
         reportStatus("Cannot settle pasted sectors: " + error);
         return false;
     }
@@ -2490,15 +2973,17 @@ bool MapEditor::settleFloatingPaste(QString *failure)
     cancelFloatingPaste();
     Edit edit(this, "Paste sectors");
     if (m_editingScope) {
-        for (auto id = m_document.sectors().size(); id < candidate.sectors().size(); ++id)
+        for (auto id = m_document.sectors().size(); id < candidate.sectors().size(); ++id) {
             m_editingScope->insert(id);
+        }
     }
     m_document = std::move(candidate);
     rememberScopeTopology();
     for (const auto &sprite : m_document.sprites()) {
         const int key = sprite.texture * 256 + sprite.palette;
-        if (m_textureResolver && sprite.texture >= 0 && !m_spriteTextures.contains(key))
+        if (m_textureResolver && sprite.texture >= 0 && !m_spriteTextures.contains(key)) {
             m_spriteTextures.insert(key, m_textureResolver(sprite.texture, sprite.palette));
+        }
     }
     rebuildScene();
     updateProperties();
@@ -2506,13 +2991,22 @@ bool MapEditor::settleFloatingPaste(QString *failure)
     return true;
 }
 
-void MapEditor::rotateSelection() { startTransform(false); }
-void MapEditor::mirrorSelection(bool horizontal) { startTransform(true, horizontal); }
+void MapEditor::rotateSelection()
+{
+    startTransform(false);
+}
+void MapEditor::mirrorSelection(bool horizontal)
+{
+    startTransform(true, horizontal);
+}
 
 void MapEditor::startTransform(bool mirror, bool horizontal)
 {
     finishPendingEdit();
-    if (m_mode == Mode::Draw) { reportStatus("Select geometry or sprites before transforming."); return; }
+    if (m_mode == Mode::Draw) {
+        reportStatus("Select geometry or sprites before transforming.");
+        return;
+    }
     clearSplitPreview();
     TransformGesture gesture;
     gesture.before = Snapshot{m_document, selection(), m_referenceImage};
@@ -2522,16 +3016,23 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
     if (gesture.floating) {
         m_floatingPaste->following = m_floatingPaste->dragging = false;
         gesture.before.document = m_floatingPaste->fragment;
-        for (std::size_t s = 0; s < gesture.before.document.sectors().size(); ++s) gesture.targets.sectors.insert(s);
+        for (std::size_t s = 0; s < gesture.before.document.sectors().size(); ++s) {
+            gesture.targets.sectors.insert(s);
+        }
     } else {
         for (const auto &[role, id] : gesture.before.selection.items) {
-            if (role == vertexIdRole) gesture.targets.vertices.insert(id);
-            else if (role == wallIdRole) {
+            if (role == vertexIdRole) {
+                gesture.targets.vertices.insert(id);
+            } else if (role == wallIdRole) {
                 gesture.targets.vertices.insert(m_document.walls()[id].start);
                 gesture.targets.vertices.insert(m_document.walls()[id].end);
-            } else if (role == sectorIdRole) gesture.targets.sectors.insert(id);
-            else if (role == spriteIdRole) gesture.targets.sprites.insert(id);
-            else if (role < 0) gesture.targets.playerStart = true;
+            } else if (role == sectorIdRole) {
+                gesture.targets.sectors.insert(id);
+            } else if (role == spriteIdRole) {
+                gesture.targets.sprites.insert(id);
+            } else if (role < 0) {
+                gesture.targets.playerStart = true;
+            }
         }
     }
     auto vertices = gesture.targets.vertices;
@@ -2540,17 +3041,30 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
         vertices.insert(sector.vertices.begin(), sector.vertices.end());
     }
     std::vector<QPointF> positions;
-    for (auto id : vertices) positions.push_back(gesture.before.document.vertices()[id].position);
-    for (auto id : gesture.targets.sprites) positions.push_back(gesture.before.document.sprites()[id].position);
-    if (gesture.targets.playerStart) positions.push_back(gesture.before.document.playerStart().position);
-    if (positions.empty()) { reportStatus("Select objects before transforming."); return; }
+    for (auto id : vertices) {
+        positions.push_back(gesture.before.document.vertices()[id].position);
+    }
+    for (auto id : gesture.targets.sprites) {
+        positions.push_back(gesture.before.document.sprites()[id].position);
+    }
+    if (gesture.targets.playerStart) {
+        positions.push_back(gesture.before.document.playerStart().position);
+    }
+    if (positions.empty()) {
+        reportStatus("Select objects before transforming.");
+        return;
+    }
     auto minimum = positions.front(), maximum = minimum;
     for (const auto p : positions) {
-        minimum.setX(std::min(minimum.x(), p.x())); minimum.setY(std::min(minimum.y(), p.y()));
-        maximum.setX(std::max(maximum.x(), p.x())); maximum.setY(std::max(maximum.y(), p.y()));
+        minimum.setX(std::min(minimum.x(), p.x()));
+        minimum.setY(std::min(minimum.y(), p.y()));
+        maximum.setX(std::max(maximum.x(), p.x()));
+        maximum.setY(std::max(maximum.y(), p.y()));
     }
     gesture.pivot = (minimum + maximum) / 2;
-    if (gesture.floating) gesture.pivot += m_floatingPaste->offset;
+    if (gesture.floating) {
+        gesture.pivot += m_floatingPaste->offset;
+    }
     auto *dialog = new QDialog(this, Qt::Tool);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(mirror ? "Mirror selection" : "Rotate selection");
@@ -2558,7 +3072,9 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
     auto *layout = new QFormLayout(dialog);
     const auto spin = [dialog](qreal minimum, qreal maximum, qreal value) {
         auto *box = new QDoubleSpinBox(dialog);
-        box->setRange(minimum, maximum); box->setDecimals(2); box->setValue(value);
+        box->setRange(minimum, maximum);
+        box->setDecimals(2);
+        box->setValue(value);
         return box;
     };
     gesture.angleBox = spin(-36000, 36000, gesture.angle);
@@ -2571,7 +3087,9 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
             auto *button = new QPushButton(delta < 0 ? "−90°" : "+90°", dialog);
             row->addWidget(button);
             connect(button, &QPushButton::clicked, dialog, [this, delta] {
-                if (m_transformGesture) m_transformGesture->angleBox->setValue(m_transformGesture->angle + delta);
+                if (m_transformGesture) {
+                    m_transformGesture->angleBox->setValue(m_transformGesture->angle + delta);
+                }
             });
         }
         layout->addRow(row);
@@ -2580,29 +3098,40 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
     gesture.pivotY = spin(-sceneExtent, sceneExtent, gesture.pivot.y());
     gesture.pivotX->setObjectName("transformPivotX");
     gesture.pivotY->setObjectName("transformPivotY");
-    layout->addRow("Pivot X", gesture.pivotX); layout->addRow("Pivot Y", gesture.pivotY);
+    layout->addRow("Pivot X", gesture.pivotX);
+    layout->addRow("Pivot Y", gesture.pivotY);
     auto *pick = new QPushButton("Pick pivot in map", dialog);
     layout->addRow(pick);
     gesture.message = new QLabel(dialog);
-    gesture.message->setWordWrap(true); gesture.message->setMinimumWidth(300);
+    gesture.message->setWordWrap(true);
+    gesture.message->setMinimumWidth(300);
     layout->addRow(gesture.message);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
     layout->addRow(buttons);
     m_transformGesture = std::move(gesture);
     connect(m_transformGesture->angleBox, &QDoubleSpinBox::valueChanged, dialog, [this](double value) {
-        if (!m_transformGesture) return;
-        m_transformGesture->angle = value; m_transformGesture->pointerAngle.reset(); updateTransformPreview();
+        if (!m_transformGesture) {
+            return;
+        }
+        m_transformGesture->angle = value;
+        m_transformGesture->pointerAngle.reset();
+        updateTransformPreview();
     });
     const auto pivotChanged = [this] {
-        if (!m_transformGesture) return;
+        if (!m_transformGesture) {
+            return;
+        }
         auto &g = *m_transformGesture;
         g.pivot = {g.pivotX->value(), g.pivotY->value()};
-        g.pointerAngle.reset(); updateTransformPreview();
+        g.pointerAngle.reset();
+        updateTransformPreview();
     };
     connect(m_transformGesture->pivotX, &QDoubleSpinBox::valueChanged, dialog, pivotChanged);
     connect(m_transformGesture->pivotY, &QDoubleSpinBox::valueChanged, dialog, pivotChanged);
     connect(pick, &QPushButton::clicked, dialog, [this] {
-        if (!m_transformGesture) return;
+        if (!m_transformGesture) {
+            return;
+        }
         clearAxisConstraint();
         m_axisPivotOrigin = m_transformGesture->pivot;
         m_axisPointer = mapFromScene(m_axisPivotOrigin);
@@ -2610,9 +3139,13 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
         m_transformGesture->message->setText("Click the new pivot in the map.");
         setFocus();
     });
-    connect(buttons, &QDialogButtonBox::accepted, dialog, [this] { finishTransform(false); });
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [this] {
+        finishTransform(false);
+    });
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(dialog, &QDialog::rejected, this, [this] { finishTransform(true); });
+    connect(dialog, &QDialog::rejected, this, [this] {
+        finishTransform(true);
+    });
     updateTransformPreview();
     dialog->show();
     setFocus();
@@ -2620,30 +3153,40 @@ void MapEditor::startTransform(bool mirror, bool horizontal)
 
 void MapEditor::updateTransformPreview()
 {
-    if (!m_transformGesture) return;
+    if (!m_transformGesture) {
+        return;
+    }
     auto &g = *m_transformGesture;
     auto candidate = g.before.document;
     QString error;
     const auto offset = g.floating && m_floatingPaste ? m_floatingPaste->offset : QPointF{};
     g.valid = candidate.transformSelection(g.targets, g.pivot - offset, g.angle, g.mirror, error);
-    if (g.valid) g.preview = std::move(candidate);
+    if (g.valid) {
+        g.preview = std::move(candidate);
+    }
     if (g.pickingPivot) {
         g.message->setText("Click the pivot; X / Y restrict movement along map axes; Alt disables snapping.");
         viewport()->update();
         return;
     }
-    g.message->setText(g.valid
-        ? (g.mirror ? "Click or Enter to apply; Escape to cancel. The axis passes through the pivot."
-                    : "Click or Enter to apply; Escape to cancel. Rotation snaps to 15°; Alt allows free rotation.")
-        : error);
+    g.message->setText(
+        g.valid
+            ? (g.mirror ? "Click or Enter to apply; Escape to cancel. The axis passes through the pivot."
+                        : "Click or Enter to apply; Escape to cancel. Rotation snaps to 15°; Alt allows free rotation.")
+            : error);
     reportStatus(g.valid ? "Transform preview: click or Enter to apply; Escape to cancel." : error);
     viewport()->update();
 }
 
 void MapEditor::finishTransform(bool cancel)
 {
-    if (!m_transformGesture) return;
-    if (!cancel && !m_transformGesture->valid) { reportStatus(m_transformGesture->message->text()); return; }
+    if (!m_transformGesture) {
+        return;
+    }
+    if (!cancel && !m_transformGesture->valid) {
+        reportStatus(m_transformGesture->message->text());
+        return;
+    }
     clearAxisConstraint();
     auto gesture = std::move(*m_transformGesture);
     m_transformGesture.reset();
@@ -2652,7 +3195,8 @@ void MapEditor::finishTransform(bool cancel)
         if (gesture.floating && m_floatingPaste) {
             m_floatingPaste->fragment = std::move(gesture.preview);
             m_floatingPaste->anchor = m_floatingPaste->fragment.vertices().front().position;
-            delete m_floatingPasteItem; m_floatingPasteItem = nullptr;
+            delete m_floatingPasteItem;
+            m_floatingPasteItem = nullptr;
             updateFloatingPaste();
         } else {
             Edit edit(this, gesture.mirror ? "Mirror selection" : "Rotate selection");
@@ -2673,13 +3217,17 @@ void MapEditor::drawForeground(QPainter *painter, const QRectF &rect)
             auto pen = cosmeticPen(QColor(255, 190, 60), 1);
             pen.setStyle(Qt::DashLine);
             painter->setPen(pen);
-            if (m_axisConstraint == AxisConstraint::X)
+            if (m_axisConstraint == AxisConstraint::X) {
                 painter->drawLine(QPointF(rect.left(), origin->y()), QPointF(rect.right(), origin->y()));
-            else painter->drawLine(QPointF(origin->x(), rect.top()), QPointF(origin->x(), rect.bottom()));
+            } else {
+                painter->drawLine(QPointF(origin->x(), rect.top()), QPointF(origin->x(), rect.bottom()));
+            }
             painter->restore();
         }
     }
-    if (!m_transformGesture) return;
+    if (!m_transformGesture) {
+        return;
+    }
     const auto &g = *m_transformGesture;
     painter->save();
     painter->setPen(cosmeticPen(g.valid ? QColor(80, 210, 255) : QColor(255, 90, 90), 2));
@@ -2691,21 +3239,28 @@ void MapEditor::drawForeground(QPainter *painter, const QRectF &rect)
         painter->translate(offset);
         auto vertices = g.targets.vertices;
         for (auto id : g.targets.sectors) {
-            const auto &s = g.preview.sectors()[id]; vertices.insert(s.vertices.begin(), s.vertices.end());
+            const auto &s = g.preview.sectors()[id];
+            vertices.insert(s.vertices.begin(), s.vertices.end());
         }
         for (const auto &wall : g.preview.walls()) {
-            if (vertices.count(wall.start) || vertices.count(wall.end))
+            if (vertices.count(wall.start) || vertices.count(wall.end)) {
                 painter->drawLine(g.preview.vertices()[wall.start].position, g.preview.vertices()[wall.end].position);
+            }
         }
         const auto arrow = [&](const auto &object) {
             const auto radians = object.angle * std::acos(-1.0) / 180;
             painter->drawEllipse(object.position, size / 2, size / 2);
-            painter->drawLine(object.position, object.position + QPointF(std::cos(radians), std::sin(radians)) * size * 2);
+            painter->drawLine(object.position,
+                              object.position + QPointF(std::cos(radians), std::sin(radians)) * size * 2);
         };
         for (std::size_t id = 0; id < g.preview.sprites().size(); ++id) {
-            if (g.targets.sprites.count(id) || !(g.preview.sprites()[id] == g.before.document.sprites()[id])) arrow(g.preview.sprites()[id]);
+            if (g.targets.sprites.count(id) || !(g.preview.sprites()[id] == g.before.document.sprites()[id])) {
+                arrow(g.preview.sprites()[id]);
+            }
         }
-        if (g.targets.playerStart || !(g.preview.playerStart() == g.before.document.playerStart())) arrow(g.preview.playerStart());
+        if (g.targets.playerStart || !(g.preview.playerStart() == g.before.document.playerStart())) {
+            arrow(g.preview.playerStart());
+        }
     }
     painter->restore();
 }
@@ -2724,10 +3279,15 @@ void MapEditor::moveSelection()
         setFocus(Qt::OtherFocusReason);
         return;
     }
-    if (m_keyboardMove || m_mode == Mode::Draw) return;
+    if (m_keyboardMove || m_mode == Mode::Draw) {
+        return;
+    }
     finishPendingEdit();
     const auto selected = m_scene->selectedItems();
-    if (selected.empty()) { reportStatus("Select objects before moving them."); return; }
+    if (selected.empty()) {
+        reportStatus("Select objects before moving them.");
+        return;
+    }
     clearSplitPreview();
     m_draggedVertices.clear();
     m_draggedWalls.clear();
@@ -2735,9 +3295,11 @@ void MapEditor::moveSelection()
     m_draggedSprites.clear();
     m_draggingPlayerStart = false;
     const auto addVertex = [this](MapDocument::VertexId id) {
-        if (std::none_of(m_draggedVertices.begin(), m_draggedVertices.end(),
-                        [id](const auto &entry) { return entry.first == id; }))
+        if (std::none_of(m_draggedVertices.begin(), m_draggedVertices.end(), [id](const auto &entry) {
+                return entry.first == id;
+            })) {
             m_draggedVertices.emplace_back(id, m_document.vertices()[id].position);
+        }
     };
     for (auto *item : selected) {
         if (m_mode == Mode::Vertices && dynamic_cast<VertexItem *>(item)) {
@@ -2750,7 +3312,9 @@ void MapEditor::moveSelection()
         } else if (m_mode == Mode::Sectors && dynamic_cast<SectorItem *>(item)) {
             const auto id = item->data(sectorIdRole).toULongLong();
             m_draggedSectors.push_back(id);
-            for (auto vertex : m_document.sectors()[id].vertices) addVertex(vertex);
+            for (auto vertex : m_document.sectors()[id].vertices) {
+                addVertex(vertex);
+            }
         } else if (m_mode == Mode::Sprites && dynamic_cast<SpriteItem *>(item)) {
             const auto id = item->data(spriteIdRole).toULongLong();
             m_draggedSprites.emplace_back(id, m_document.sprites()[id].position);
@@ -2759,7 +3323,9 @@ void MapEditor::moveSelection()
             m_draggedPlayerStart = m_document.playerStart().position;
         }
     }
-    if (m_draggedVertices.empty() && m_draggedSprites.empty() && !m_draggingPlayerStart) return;
+    if (m_draggedVertices.empty() && m_draggedSprites.empty() && !m_draggingPlayerStart) {
+        return;
+    }
     setFocus(Qt::OtherFocusReason);
     beginEdit("Move selection");
     m_mouseEdit = m_keyboardMove = true;
@@ -2773,12 +3339,14 @@ void MapEditor::moveSelection()
     m_vertexDragStart = m_moveAwaitingPointer ? QPointF{} : mapToScene(pointer);
     // A stable anchor keeps the whole selection together when snapping.
     if (m_draggingVertices) {
-        std::sort(m_draggedVertices.begin(), m_draggedVertices.end(),
-                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        std::sort(m_draggedVertices.begin(), m_draggedVertices.end(), [](const auto &a, const auto &b) {
+            return a.first < b.first;
+        });
         m_vertexDragAnchor = m_draggedVertices.front().second;
     } else {
-        std::sort(m_draggedSprites.begin(), m_draggedSprites.end(),
-                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        std::sort(m_draggedSprites.begin(), m_draggedSprites.end(), [](const auto &a, const auto &b) {
+            return a.first < b.first;
+        });
         m_vertexDragAnchor = m_draggedSprites.empty() ? m_draggedPlayerStart : m_draggedSprites.front().second;
     }
     if (m_moveAwaitingPointer) {
@@ -2795,9 +3363,17 @@ void MapEditor::moveSelection()
                 maximum.setY(std::max(maximum.y(), position.y()));
             }
         };
-        for (const auto &[id, position] : m_draggedVertices) { Q_UNUSED(id); include(position); }
-        for (const auto &[id, position] : m_draggedSprites) { Q_UNUSED(id); include(position); }
-        if (m_draggingPlayerStart) include(m_draggedPlayerStart);
+        for (const auto &[id, position] : m_draggedVertices) {
+            Q_UNUSED(id);
+            include(position);
+        }
+        for (const auto &[id, position] : m_draggedSprites) {
+            Q_UNUSED(id);
+            include(position);
+        }
+        if (m_draggingPlayerStart) {
+            include(m_draggedPlayerStart);
+        }
         if (hasPosition) {
             const QPointF center = (minimum + maximum) / 2.0;
             QPoint viewportPosition = mapFromScene(center);
@@ -2812,12 +3388,15 @@ void MapEditor::moveSelection()
         }
     }
     setCursor(Qt::SizeAllCursor);
-    reportStatus("Move: X / Y constrains an axis; left-click or Enter confirms; Escape cancels; Alt disables snapping.");
+    reportStatus(
+        "Move: X / Y constrains an axis; left-click or Enter confirms; Escape cancels; Alt disables snapping.");
 }
 
 void MapEditor::finishKeyboardMove(bool cancel)
 {
-    if (!m_keyboardMove) return;
+    if (!m_keyboardMove) {
+        return;
+    }
     m_keyboardMove = m_moveAwaitingPointer = false;
     if (cancel && m_beforeEdit) {
         const auto before = *m_beforeEdit;
@@ -2830,7 +3409,9 @@ void MapEditor::finishKeyboardMove(bool cancel)
     m_draggedSprites.clear();
     m_spriteDragMoved = false;
     setCursor(Qt::CrossCursor);
-    if (cancel) reportStatus("Move cancelled.");
+    if (cancel) {
+        reportStatus("Move cancelled.");
+    }
 }
 
 void MapEditor::addSprite()
@@ -2858,7 +3439,9 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, bool
         reportStatus("Outside Build map coordinate range");
         return;
     }
-    if (!resolveDrawingScope(scenePosition)) return;
+    if (!resolveDrawingScope(scenePosition)) {
+        return;
+    }
     const QPointF position = snappedPosition(pointer, disableSnapping);
     const auto sectorId = sectorAtPosition(m_document, position, editingScope());
     if (!sectorId && !m_document.sectorsAt(position).empty()) {
@@ -2877,9 +3460,11 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, bool
     const auto showSprite = [this, id, chooseTexture] {
         rebuildScene();
         if (chooseTexture) {
-            for (auto *item : m_scene->items())
-                if (dynamic_cast<SpriteItem *>(item) && item->data(spriteIdRole).toULongLong() == id)
+            for (auto *item : m_scene->items()) {
+                if (dynamic_cast<SpriteItem *>(item) && item->data(spriteIdRole).toULongLong() == id) {
                     item->setSelected(true);
+                }
+            }
         }
     };
     showSprite();
@@ -2903,29 +3488,42 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, bool
 
 void MapEditor::mousePressEvent(QMouseEvent *event)
 {
-    if (referenceMousePress(event)) return;
+    if (referenceMousePress(event)) {
+        return;
+    }
     m_axisPointer = event->position().toPoint();
     // Custom right-drag handlers return before QGraphicsView can take focus.
     // Keep axis keys in the editor even after editing a property control.
-    if (event->button() == Qt::RightButton) setFocus(Qt::MouseFocusReason);
+    if (event->button() == Qt::RightButton) {
+        setFocus(Qt::MouseFocusReason);
+    }
     if (m_transformGesture && event->button() == Qt::LeftButton && !m_spaceHeld) {
         auto &gesture = *m_transformGesture;
         if (gesture.pickingPivot) {
-            const auto pivot = snappedPosition(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier));
+            const auto pivot =
+                snappedPosition(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier));
             gesture.pivot = pivot;
-            { const QSignalBlocker x(gesture.pivotX), y(gesture.pivotY);
-              gesture.pivotX->setValue(pivot.x()); gesture.pivotY->setValue(pivot.y()); }
+            {
+                const QSignalBlocker x(gesture.pivotX), y(gesture.pivotY);
+                gesture.pivotX->setValue(pivot.x());
+                gesture.pivotY->setValue(pivot.y());
+            }
             gesture.pickingPivot = false;
             clearAxisConstraint();
             gesture.pointerAngle.reset();
             updateTransformPreview();
-        } else finishTransform(false);
+        } else {
+            finishTransform(false);
+        }
         m_consumeLeftRelease = true;
         event->accept();
         return;
     }
     if (m_transformGesture && event->button() != Qt::MiddleButton
-        && !(m_spaceHeld && event->button() == Qt::LeftButton)) { event->accept(); return; }
+        && !(m_spaceHeld && event->button() == Qt::LeftButton)) {
+        event->accept();
+        return;
+    }
 
     if (m_floatingPaste && event->button() != Qt::MiddleButton && !m_spaceHeld) {
         if (m_floatingPaste->following && event->button() == Qt::LeftButton) {
@@ -2938,7 +3536,8 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             return;
         }
         const auto position = mapToScene(event->position().toPoint());
-        const bool inside = m_floatingPasteItem && m_floatingPasteItem->contains(m_floatingPasteItem->mapFromScene(position));
+        const bool inside =
+            m_floatingPasteItem && m_floatingPasteItem->contains(m_floatingPasteItem->mapFromScene(position));
         if (inside) {
             if (event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::ShiftModifier)) {
                 settleFloatingPaste();
@@ -2956,7 +3555,10 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             event->accept();
             return;
         }
-        if (!settleFloatingPaste()) { event->accept(); return; }
+        if (!settleFloatingPaste()) {
+            event->accept();
+            return;
+        }
     }
     if (m_keyboardMove) {
         if (event->button() == Qt::LeftButton) {
@@ -2978,8 +3580,7 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
     }
     m_resolvedPick = nullptr;
     // Handle navigation before picking or drawing so Space-drag cannot edit the map.
-    if (event->button() == Qt::MiddleButton
-        || (event->button() == Qt::LeftButton && m_spaceHeld)) {
+    if (event->button() == Qt::MiddleButton || (event->button() == Qt::LeftButton && m_spaceHeld)) {
         clearSplitPreview();
         m_panning = true;
         m_panButton = event->button();
@@ -2995,7 +3596,10 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
     }
     if (event->button() == Qt::LeftButton || event->button() == Qt::RightButton) {
         if (m_mode == Mode::Draw && event->button() == Qt::LeftButton && m_drawingPoints.empty()) {
-            if (!resolveDrawingScope(mapToScene(event->position().toPoint()))) { event->accept(); return; }
+            if (!resolveDrawingScope(mapToScene(event->position().toPoint()))) {
+                event->accept();
+                return;
+            }
         } else if (m_mode != Mode::Draw && !resolveAmbiguousPick(event->position().toPoint())) {
             event->accept();
             return;
@@ -3017,7 +3621,9 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
         m_mouseEdit = true;
     }
 
-    if (event->button() != Qt::LeftButton) clearSplitPreview();
+    if (event->button() != Qt::LeftButton) {
+        clearSplitPreview();
+    }
 
     if (event->button() == Qt::RightButton && m_mode == Mode::Sprites) {
         SpriteItem *sprite = nullptr;
@@ -3036,9 +3642,8 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             return;
         }
 
-        QGraphicsItem *clickedItem = sprite
-            ? static_cast<QGraphicsItem *>(sprite)
-            : static_cast<QGraphicsItem *>(playerStart);
+        QGraphicsItem *clickedItem =
+            sprite ? static_cast<QGraphicsItem *>(sprite) : static_cast<QGraphicsItem *>(playerStart);
         if (!clickedItem->isSelected()) {
             m_scene->clearSelection();
             clickedItem->setSelected(true);
@@ -3051,17 +3656,15 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
                                     : m_document.playerStart().position;
         m_clickedPlayerStart = playerStart != nullptr;
         if (sprite) {
-            m_clickedSprite = static_cast<MapDocument::SpriteId>(
-                sprite->data(spriteIdRole).toULongLong());
+            m_clickedSprite = static_cast<MapDocument::SpriteId>(sprite->data(spriteIdRole).toULongLong());
         }
         m_draggedSprites.clear();
         m_draggingPlayerStart = false;
         for (QGraphicsItem *selectedItem : m_scene->selectedItems()) {
             if (auto *selectedSprite = dynamic_cast<SpriteItem *>(selectedItem)) {
-                const auto spriteId = static_cast<MapDocument::SpriteId>(
-                    selectedSprite->data(spriteIdRole).toULongLong());
-                m_draggedSprites.emplace_back(
-                    spriteId, m_document.sprites()[spriteId].position);
+                const auto spriteId =
+                    static_cast<MapDocument::SpriteId>(selectedSprite->data(spriteIdRole).toULongLong());
+                m_draggedSprites.emplace_back(spriteId, m_document.sprites()[spriteId].position);
             } else if (dynamic_cast<PlayerStartItem *>(selectedItem)) {
                 m_draggingPlayerStart = true;
                 m_draggedPlayerStart = m_document.playerStart().position;
@@ -3086,8 +3689,8 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             m_draggedVertices.clear();
             for (QGraphicsItem *selectedItem : m_scene->selectedItems()) {
                 if (auto *selectedVertex = dynamic_cast<VertexItem *>(selectedItem)) {
-                    const auto vertexId = static_cast<MapDocument::VertexId>(
-                        selectedVertex->data(vertexIdRole).toULongLong());
+                    const auto vertexId =
+                        static_cast<MapDocument::VertexId>(selectedVertex->data(vertexIdRole).toULongLong());
                     m_draggedVertices.emplace_back(vertexId, selectedVertex->pos());
                 }
             }
@@ -3113,16 +3716,13 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             std::vector<MapDocument::VertexId> vertexIds;
             for (QGraphicsItem *selectedItem : m_scene->selectedItems()) {
                 if (auto *selectedWall = dynamic_cast<WallItem *>(selectedItem)) {
-                    const auto wallId = static_cast<MapDocument::WallId>(
-                        selectedWall->data(wallIdRole).toULongLong());
+                    const auto wallId = static_cast<MapDocument::WallId>(selectedWall->data(wallIdRole).toULongLong());
                     m_draggedWalls.push_back(wallId);
                     const MapDocument::Wall &selectedDocumentWall = m_document.walls()[wallId];
-                    for (MapDocument::VertexId vertexId
-                         : {selectedDocumentWall.start, selectedDocumentWall.end}) {
+                    for (MapDocument::VertexId vertexId : {selectedDocumentWall.start, selectedDocumentWall.end}) {
                         if (std::find(vertexIds.begin(), vertexIds.end(), vertexId) == vertexIds.end()) {
                             vertexIds.push_back(vertexId);
-                            m_draggedVertices.emplace_back(
-                                vertexId, m_document.vertices()[vertexId].position);
+                            m_draggedVertices.emplace_back(vertexId, m_document.vertices()[vertexId].position);
                         }
                     }
                 }
@@ -3150,15 +3750,13 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             std::vector<MapDocument::VertexId> vertexIds;
             for (QGraphicsItem *selectedItem : m_scene->selectedItems()) {
                 if (auto *selectedSector = dynamic_cast<SectorItem *>(selectedItem)) {
-                    const std::size_t sectorId = static_cast<std::size_t>(
-                        selectedSector->data(sectorIdRole).toULongLong());
+                    const std::size_t sectorId =
+                        static_cast<std::size_t>(selectedSector->data(sectorIdRole).toULongLong());
                     m_draggedSectors.push_back(sectorId);
-                    for (MapDocument::VertexId vertexId
-                         : m_document.sectors()[sectorId].vertices) {
+                    for (MapDocument::VertexId vertexId : m_document.sectors()[sectorId].vertices) {
                         if (std::find(vertexIds.begin(), vertexIds.end(), vertexId) == vertexIds.end()) {
                             vertexIds.push_back(vertexId);
-                            m_draggedVertices.emplace_back(
-                                vertexId, m_document.vertices()[vertexId].position);
+                            m_draggedVertices.emplace_back(vertexId, m_document.vertices()[vertexId].position);
                         }
                     }
                 }
@@ -3183,15 +3781,13 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
                 }
             }
             const bool extendSelection = event->modifiers().testFlag(Qt::ShiftModifier);
-            QGraphicsItem *clickedItem = sprite
-                ? static_cast<QGraphicsItem *>(sprite)
-                : static_cast<QGraphicsItem *>(playerStart);
+            QGraphicsItem *clickedItem =
+                sprite ? static_cast<QGraphicsItem *>(sprite) : static_cast<QGraphicsItem *>(playerStart);
             if (clickedItem) {
                 if (!extendSelection) {
                     m_scene->clearSelection();
                 }
-                clickedItem->setSelected(
-                    extendSelection ? !clickedItem->isSelected() : true);
+                clickedItem->setSelected(extendSelection ? !clickedItem->isSelected() : true);
                 event->accept();
                 return;
             }
@@ -3313,34 +3909,52 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
 void MapEditor::clearSplitPreview()
 {
     m_splitWall.reset();
-    if (m_splitPreviewItem) m_splitPreviewItem->hide();
+    if (m_splitPreviewItem) {
+        m_splitPreviewItem->hide();
+    }
 }
 
 void MapEditor::updateSplitPreview(const QPoint &position, bool disableSnapping)
 {
     clearSplitPreview();
-    if (m_axisConstraint != AxisConstraint::None) return;
-    if (m_mode == Mode::Draw && m_geometryMode == GeometryMode::Independent) return;
-    if (m_mode != Mode::Vertices && m_mode != Mode::Draw) return;
+    if (m_axisConstraint != AxisConstraint::None) {
+        return;
+    }
+    if (m_mode == Mode::Draw && m_geometryMode == GeometryMode::Independent) {
+        return;
+    }
+    if (m_mode != Mode::Vertices && m_mode != Mode::Draw) {
+        return;
+    }
     const QPointF cursor = mapToScene(position);
     const qreal tolerance = snapRadiusPixels / std::abs(transform().m11());
     // Existing vertices take precedence over creating another nearby vertex.
     for (std::size_t id = 0; id < m_document.vertices().size(); ++id) {
-        if (!vertexEditable(id)) { continue; }
+        if (!vertexEditable(id)) {
+            continue;
+        }
         const auto &vertex = m_document.vertices()[id];
-        if (QLineF(cursor, vertex.position).length() <= tolerance) return;
+        if (QLineF(cursor, vertex.position).length() <= tolerance) {
+            return;
+        }
     }
     qreal nearest = tolerance;
     for (MapDocument::WallId id = 0; id < m_document.walls().size(); ++id) {
-        if (!wallEditable(id)) { continue; }
+        if (!wallEditable(id)) {
+            continue;
+        }
         const auto &wall = m_document.walls()[id];
         const QPointF start = m_document.vertices()[wall.start].position;
         const QPointF delta = m_document.vertices()[wall.end].position - start;
         const qreal squaredLength = QPointF::dotProduct(delta, delta);
-        if (squaredLength == 0.0) continue;
+        if (squaredLength == 0.0) {
+            continue;
+        }
         qreal t = QPointF::dotProduct(cursor - start, delta) / squaredLength;
         const qreal distance = QLineF(cursor, start + std::clamp(t, 0.0, 1.0) * delta).length();
-        if (distance > nearest) continue;
+        if (distance > nearest) {
+            continue;
+        }
         if (!disableSnapping) {
             // Snap along the dominant axis to a grid crossing, keeping diagonal
             // and off-grid walls straight rather than bending them onto the grid.
@@ -3354,18 +3968,23 @@ void MapEditor::updateSplitPreview(const QPoint &position, bool disableSnapping)
                 t = (std::round((origin + t * extent) / grid) * grid - origin) / extent;
             }
         }
-        if (t <= 0.0 || t >= 1.0) continue;
+        if (t <= 0.0 || t >= 1.0) {
+            continue;
+        }
         const QPointF candidate = start + t * delta;
-        if (QLineF(candidate, start).length() < 0.001
-            || QLineF(candidate, start + delta).length() < 0.001) continue;
+        if (QLineF(candidate, start).length() < 0.001 || QLineF(candidate, start + delta).length() < 0.001) {
+            continue;
+        }
         nearest = distance;
         m_splitWall = id;
         m_splitPosition = candidate;
     }
-    if (!m_splitWall) return;
+    if (!m_splitWall) {
+        return;
+    }
     if (!m_splitPreviewItem) {
-        m_splitPreviewItem = m_scene->addEllipse(-4.5, -4.5, 9.0, 9.0,
-            cosmeticPen(hoverColor, 1.5), QColor(80, 210, 255, 90));
+        m_splitPreviewItem =
+            m_scene->addEllipse(-4.5, -4.5, 9.0, 9.0, cosmeticPen(hoverColor, 1.5), QColor(80, 210, 255, 90));
         m_splitPreviewItem->setFlag(QGraphicsItem::ItemIgnoresTransformations);
         m_splitPreviewItem->setAcceptedMouseButtons(Qt::NoButton);
         m_splitPreviewItem->setZValue(25.0);
@@ -3376,9 +3995,17 @@ void MapEditor::updateSplitPreview(const QPoint &position, bool disableSnapping)
 
 void MapEditor::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    if (referenceMousePress(event)) return;
-    if (m_transformGesture) { event->accept(); return; }
-    if (m_floatingPaste || m_keyboardMove || m_addingSprite) { mousePressEvent(event); return; }
+    if (referenceMousePress(event)) {
+        return;
+    }
+    if (m_transformGesture) {
+        event->accept();
+        return;
+    }
+    if (m_floatingPaste || m_keyboardMove || m_addingSprite) {
+        mousePressEvent(event);
+        return;
+    }
     if (m_panning || (event->button() == Qt::LeftButton && m_spaceHeld)) {
         mousePressEvent(event);
         return;
@@ -3399,13 +4026,14 @@ void MapEditor::mouseDoubleClickEvent(QMouseEvent *event)
                 rememberScopeTopology();
                 rebuildScene();
                 for (auto *item : m_scene->items()) {
-                    if (dynamic_cast<VertexItem *>(item)
-                        && item->data(vertexIdRole).toULongLong() == *vertexId) {
+                    if (dynamic_cast<VertexItem *>(item) && item->data(vertexIdRole).toULongLong() == *vertexId) {
                         item->setSelected(true);
                         break;
                     }
                 }
-                reportStatus(m_document.hasTror() ? "Vertex created | Linked TROR walls split together (including hidden layers)" : "Vertex created | Line split");
+                reportStatus(m_document.hasTror()
+                                 ? "Vertex created | Linked TROR walls split together (including hidden layers)"
+                                 : "Vertex created | Line split");
             } else {
                 reportStatus("Cannot split this wall without invalidating connected geometry.");
             }
@@ -3424,23 +4052,32 @@ void MapEditor::leaveEvent(QEvent *event)
 
 void MapEditor::mouseMoveEvent(QMouseEvent *event)
 {
-    if (referenceMouseMove(event)) return;
+    if (referenceMouseMove(event)) {
+        return;
+    }
     m_axisPointer = event->position().toPoint();
     if (m_transformGesture && !m_panning) {
         auto &gesture = *m_transformGesture;
         if (gesture.pickingPivot) {
-            const auto pivot = snappedPosition(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier));
+            const auto pivot =
+                snappedPosition(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier));
             gesture.pivot = pivot;
             const QSignalBlocker x(gesture.pivotX), y(gesture.pivotY);
-            gesture.pivotX->setValue(pivot.x()); gesture.pivotY->setValue(pivot.y());
+            gesture.pivotX->setValue(pivot.x());
+            gesture.pivotY->setValue(pivot.y());
             updateTransformPreview();
         } else if (!gesture.mirror) {
             const auto delta = mapToScene(event->position().toPoint()) - gesture.pivot;
             if (QLineF({}, delta).length() > 1) {
                 const auto angle = std::atan2(delta.y(), delta.x()) * 180 / std::acos(-1.0);
-                if (!gesture.pointerAngle) { gesture.pointerAngle = angle; gesture.pointerBase = gesture.angle; }
+                if (!gesture.pointerAngle) {
+                    gesture.pointerAngle = angle;
+                    gesture.pointerBase = gesture.angle;
+                }
                 auto value = gesture.pointerBase + angle - *gesture.pointerAngle;
-                if (!event->modifiers().testFlag(Qt::AltModifier)) value = std::round(value / 15) * 15;
+                if (!event->modifiers().testFlag(Qt::AltModifier)) {
+                    value = std::round(value / 15) * 15;
+                }
                 const QSignalBlocker blocker(gesture.angleBox);
                 gesture.angleBox->setValue(value);
                 gesture.angle = gesture.angleBox->value();
@@ -3452,10 +4089,11 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
     }
 
     if (m_floatingPaste && !m_panning && (m_floatingPaste->dragging || m_floatingPaste->following)) {
-        auto offset = m_floatingPaste->dragOffset + mapToScene(event->position().toPoint()) - m_floatingPaste->dragStart;
-        offset = constrainPoint(m_floatingPaste->anchor + offset,
-            m_floatingPaste->anchor + m_floatingPaste->dragOffset,
-            !event->modifiers().testFlag(Qt::AltModifier)) - m_floatingPaste->anchor;
+        auto offset =
+            m_floatingPaste->dragOffset + mapToScene(event->position().toPoint()) - m_floatingPaste->dragStart;
+        offset = constrainPoint(m_floatingPaste->anchor + offset, m_floatingPaste->anchor + m_floatingPaste->dragOffset,
+                                !event->modifiers().testFlag(Qt::AltModifier))
+                 - m_floatingPaste->anchor;
         m_floatingPaste->offset = offset;
         updateFloatingPaste();
         event->accept();
@@ -3471,10 +4109,8 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
         clearSplitPreview();
     }
     if (m_draggingSprites) {
-        const QPoint viewportDelta = event->position().toPoint()
-            - m_spriteRightPressPosition;
-        if (!m_spriteDragMoved
-                && viewportDelta.manhattanLength() < QApplication::startDragDistance()) {
+        const QPoint viewportDelta = event->position().toPoint() - m_spriteRightPressPosition;
+        if (!m_spriteDragMoved && viewportDelta.manhattanLength() < QApplication::startDragDistance()) {
             event->accept();
             return;
         }
@@ -3482,8 +4118,9 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
         setCursor(Qt::ClosedHandCursor);
         QPointF delta = mapToScene(event->position().toPoint()) - m_vertexDragStart;
         delta = constrainPoint(m_vertexDragAnchor + delta, m_vertexDragAnchor,
-            (m_keyboardMove || m_axisConstraint != AxisConstraint::None)
-                && !event->modifiers().testFlag(Qt::AltModifier)) - m_vertexDragAnchor;
+                               (m_keyboardMove || m_axisConstraint != AxisConstraint::None)
+                                   && !event->modifiers().testFlag(Qt::AltModifier))
+                - m_vertexDragAnchor;
         qreal minimumX = std::numeric_limits<qreal>::max();
         qreal maximumX = std::numeric_limits<qreal>::lowest();
         qreal minimumY = std::numeric_limits<qreal>::max();
@@ -3502,10 +4139,8 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
             maximumY = std::max(maximumY, m_draggedPlayerStart.y());
         }
         const QRectF bounds = m_scene->sceneRect();
-        delta.setX(std::clamp(delta.x(), bounds.left() - minimumX,
-                              bounds.right() - maximumX));
-        delta.setY(std::clamp(delta.y(), bounds.top() - minimumY,
-                              bounds.bottom() - maximumY));
+        delta.setX(std::clamp(delta.x(), bounds.left() - minimumX, bounds.right() - maximumX));
+        delta.setY(std::clamp(delta.y(), bounds.top() - minimumY, bounds.bottom() - maximumY));
 
         std::vector<std::pair<MapDocument::SpriteId, QPointF>> positions;
         positions.reserve(m_draggedSprites.size());
@@ -3526,11 +4161,11 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
             if (!sprite) {
                 continue;
             }
-            const auto spriteId = static_cast<MapDocument::SpriteId>(
-                sprite->data(spriteIdRole).toULongLong());
-            const bool wasDragged = std::any_of(
-                m_draggedSprites.begin(), m_draggedSprites.end(),
-                [spriteId](const auto &entry) { return entry.first == spriteId; });
+            const auto spriteId = static_cast<MapDocument::SpriteId>(sprite->data(spriteIdRole).toULongLong());
+            const bool wasDragged =
+                std::any_of(m_draggedSprites.begin(), m_draggedSprites.end(), [spriteId](const auto &entry) {
+                    return entry.first == spriteId;
+                });
             sprite->setSelected(wasDragged);
         }
         event->accept();
@@ -3540,8 +4175,9 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
     if (m_draggingVertices) {
         QPointF delta = mapToScene(event->position().toPoint()) - m_vertexDragStart;
         delta = constrainPoint(m_vertexDragAnchor + delta, m_vertexDragAnchor,
-            (m_mode == Mode::Vertices || m_keyboardMove || m_axisConstraint != AxisConstraint::None)
-                && !event->modifiers().testFlag(Qt::AltModifier)) - m_vertexDragAnchor;
+                               (m_mode == Mode::Vertices || m_keyboardMove || m_axisConstraint != AxisConstraint::None)
+                                   && !event->modifiers().testFlag(Qt::AltModifier))
+                - m_vertexDragAnchor;
         qreal minimumX = std::numeric_limits<qreal>::max();
         qreal maximumX = std::numeric_limits<qreal>::lowest();
         qreal minimumY = std::numeric_limits<qreal>::max();
@@ -3554,10 +4190,8 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
             maximumY = std::max(maximumY, originalPosition.y());
         }
         const QRectF bounds = m_scene->sceneRect();
-        delta.setX(std::clamp(delta.x(), bounds.left() - minimumX,
-                              bounds.right() - maximumX));
-        delta.setY(std::clamp(delta.y(), bounds.top() - minimumY,
-                              bounds.bottom() - maximumY));
+        delta.setX(std::clamp(delta.x(), bounds.left() - minimumX, bounds.right() - maximumX));
+        delta.setY(std::clamp(delta.y(), bounds.top() - minimumY, bounds.bottom() - maximumY));
         std::vector<std::pair<MapDocument::VertexId, QPointF>> positions;
         positions.reserve(m_draggedVertices.size());
         for (const auto &[vertexId, originalPosition] : m_draggedVertices) {
@@ -3572,19 +4206,18 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
                 if (!vertex) {
                     continue;
                 }
-                const auto vertexId = static_cast<MapDocument::VertexId>(
-                    vertex->data(vertexIdRole).toULongLong());
-                const bool wasDragged = std::any_of(
-                    m_draggedVertices.begin(), m_draggedVertices.end(),
-                    [vertexId](const auto &entry) { return entry.first == vertexId; });
+                const auto vertexId = static_cast<MapDocument::VertexId>(vertex->data(vertexIdRole).toULongLong());
+                const bool wasDragged =
+                    std::any_of(m_draggedVertices.begin(), m_draggedVertices.end(), [vertexId](const auto &entry) {
+                        return entry.first == vertexId;
+                    });
                 vertex->setSelected(wasDragged);
             } else if (m_mode == Mode::Lines) {
                 auto *wall = dynamic_cast<WallItem *>(item);
                 if (!wall) {
                     continue;
                 }
-                const auto wallId = static_cast<MapDocument::WallId>(
-                    wall->data(wallIdRole).toULongLong());
+                const auto wallId = static_cast<MapDocument::WallId>(wall->data(wallIdRole).toULongLong());
                 wall->setSelected(std::find(m_draggedWalls.begin(), m_draggedWalls.end(), wallId)
                                   != m_draggedWalls.end());
             } else if (m_mode == Mode::Sectors) {
@@ -3592,11 +4225,9 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
                 if (!sector) {
                     continue;
                 }
-                const std::size_t sectorId = static_cast<std::size_t>(
-                    sector->data(sectorIdRole).toULongLong());
-                sector->setSelected(
-                    std::find(m_draggedSectors.begin(), m_draggedSectors.end(), sectorId)
-                    != m_draggedSectors.end());
+                const std::size_t sectorId = static_cast<std::size_t>(sector->data(sectorIdRole).toULongLong());
+                sector->setSelected(std::find(m_draggedSectors.begin(), m_draggedSectors.end(), sectorId)
+                                    != m_draggedSectors.end());
             }
         }
         event->accept();
@@ -3624,14 +4255,12 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
         const qreal length = QLineF(m_drawingPoints.back(), position).length();
         const qreal angle = QLineF(m_drawingPoints.back(), position).angle();
         m_cursorStatusCallback(QString("X %1  Y %2 | Length %3 | Angle %4°")
-                         .arg(position.x(), 0, 'f', 0)
-                         .arg(position.y(), 0, 'f', 0)
-                         .arg(length, 0, 'f', 1)
-                         .arg(angle, 0, 'f', 1));
+                                   .arg(position.x(), 0, 'f', 0)
+                                   .arg(position.y(), 0, 'f', 0)
+                                   .arg(length, 0, 'f', 1)
+                                   .arg(angle, 0, 'f', 1));
     } else if (m_cursorStatusCallback) {
-        m_cursorStatusCallback(QString("X %1  Y %2")
-                         .arg(position.x(), 0, 'f', 0)
-                         .arg(position.y(), 0, 'f', 0));
+        m_cursorStatusCallback(QString("X %1  Y %2").arg(position.x(), 0, 'f', 0).arg(position.y(), 0, 'f', 0));
     }
 
     QGraphicsView::mouseMoveEvent(event);
@@ -3653,12 +4282,16 @@ void MapEditor::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
     if (m_keyboardMove || m_addingSprite || (m_consumeLeftRelease && event->button() == Qt::LeftButton)) {
-        if (event->button() == Qt::LeftButton) m_consumeLeftRelease = false;
+        if (event->button() == Qt::LeftButton) {
+            m_consumeLeftRelease = false;
+        }
         event->accept();
         return;
     }
     const auto finish = [this, event](void *) {
-        if (event->button() == Qt::RightButton) finishPendingEdit();
+        if (event->button() == Qt::RightButton) {
+            finishPendingEdit();
+        }
     };
     std::unique_ptr<void, decltype(finish)> transaction(this, finish);
 
@@ -3672,7 +4305,9 @@ void MapEditor::mouseReleaseEvent(QMouseEvent *event)
         m_clickedPlayerStart = false;
         setCursor(Qt::CrossCursor);
 
-        if (chooseTexture) chooseSpriteTexture(spriteId);
+        if (chooseTexture) {
+            chooseSpriteTexture(spriteId);
+        }
         event->accept();
         return;
     }
@@ -3703,8 +4338,7 @@ void MapEditor::wheelEvent(QWheelEvent *event)
     const QPointF before = mapToScene(event->position().toPoint());
     const qreal factor = std::pow(1.0015, event->angleDelta().y());
     const qreal currentScale = std::abs(transform().m11());
-    const qreal targetScale = std::clamp(currentScale * factor,
-                                       minimumZoomScale, maximumZoomScale);
+    const qreal targetScale = std::clamp(currentScale * factor, minimumZoomScale, maximumZoomScale);
     scale(targetScale / currentScale, targetScale / currentScale);
     updateScreenSizedItems();
     const QPointF after = mapToScene(event->position().toPoint());
@@ -3722,7 +4356,9 @@ void MapEditor::drawBackground(QPainter *painter, const QRectF &rect)
         painter->save();
         painter->setPen(cosmeticPen(QColor(90, 90, 90), 1));
         for (std::size_t w = 0; w < m_document.walls().size(); ++w) {
-            if (wallEditable(w)) { continue; }
+            if (wallEditable(w)) {
+                continue;
+            }
             const auto &wall = m_document.walls()[w];
             painter->drawLine(m_document.vertices()[wall.start].position, m_document.vertices()[wall.end].position);
         }
@@ -3738,11 +4374,16 @@ bool MapEditor::canJoinSelectedSectors() const
 void MapEditor::joinSelectedSectors()
 {
     Edit edit(this, "Join sectors");
-    if (!isVisible() || !canJoinSelectedSectors()) { return; }
+    if (!isVisible() || !canJoinSelectedSectors()) {
+        return;
+    }
     const auto source = m_sectorSelectionOrder.front();
     QString error;
     const auto joined = m_document.joinSectors(m_sectorSelectionOrder, error);
-    if (!joined) { reportStatus(error); return; }
+    if (!joined) {
+        reportStatus(error);
+        return;
+    }
     rebuildScene();
     for (auto *item : m_scene->items()) {
         if (dynamic_cast<SectorItem *>(item) && item->data(sectorIdRole).toULongLong() == *joined) {
@@ -3760,17 +4401,27 @@ void MapEditor::alignSelectedSpritesToSurface(bool floor)
     auto candidate = m_document;
     std::set<MapDocument::SpriteId> ids;
     for (auto *item : m_scene->selectedItems()) {
-        if (dynamic_cast<SpriteItem *>(item)) ids.insert(item->data(spriteIdRole).toULongLong());
+        if (dynamic_cast<SpriteItem *>(item)) {
+            ids.insert(item->data(spriteIdRole).toULongLong());
+        }
     }
-    if (ids.empty()) { reportStatus("Select sprites to align first."); return; }
+    if (ids.empty()) {
+        reportStatus("Select sprites to align first.");
+        return;
+    }
     QString error;
     for (auto id : ids) {
-        if (!candidate.alignSpriteToSurface(id, floor, error)) { reportStatus(error); return; }
+        if (!candidate.alignSpriteToSurface(id, floor, error)) {
+            reportStatus(error);
+            return;
+        }
     }
     m_document = std::move(candidate);
     rebuildScene();
     for (auto *item : m_scene->items()) {
-        if (dynamic_cast<SpriteItem *>(item) && ids.count(item->data(spriteIdRole).toULongLong())) item->setSelected(true);
+        if (dynamic_cast<SpriteItem *>(item) && ids.count(item->data(spriteIdRole).toULongLong())) {
+            item->setSelected(true);
+        }
     }
     updateProperties();
 }
@@ -3779,17 +4430,25 @@ void MapEditor::stickSelectedSpriteToWall()
 {
     Edit edit(this, "Stick sprite to wall");
     if (!isVisible() || m_mode != Mode::Sprites || m_scene->selectedItems().size() != 1) {
-        reportStatus("Select one sprite in 2D sprite mode first."); return;
+        reportStatus("Select one sprite in 2D sprite mode first.");
+        return;
     }
     auto *item = dynamic_cast<SpriteItem *>(m_scene->selectedItems().front());
-    if (!item) { reportStatus("Select a sprite, not the player start."); return; }
+    if (!item) {
+        reportStatus("Select a sprite, not the player start.");
+        return;
+    }
     const auto id = static_cast<MapDocument::SpriteId>(item->data(spriteIdRole).toULongLong());
     QString error;
-    if (!m_document.stickSpriteToWall(id, error)) { reportStatus(error); return; }
+    if (!m_document.stickSpriteToWall(id, error)) {
+        reportStatus(error);
+        return;
+    }
     rebuildScene();
     for (auto *candidate : m_scene->items()) {
         if (dynamic_cast<SpriteItem *>(candidate) && candidate->data(spriteIdRole).toULongLong() == id) {
-            candidate->setSelected(true); break;
+            candidate->setSelected(true);
+            break;
         }
     }
     reportStatus("Sprite placed against the nearest wall.");
@@ -3797,19 +4456,21 @@ void MapEditor::stickSelectedSpriteToWall()
 
 void MapEditor::chooseSpriteTexture(MapDocument::SpriteId spriteId)
 {
-    if (spriteId >= m_document.sprites().size() || !m_textureSelector) return;
+    if (spriteId >= m_document.sprites().size() || !m_textureSelector) {
+        return;
+    }
     const int currentTexture = m_document.sprites()[spriteId].texture;
-    const auto texture = m_textureSelector(currentTexture >= 0
-        ? std::optional<int>(currentTexture) : std::nullopt);
-    if (!texture) return;
+    const auto texture = m_textureSelector(currentTexture >= 0 ? std::optional<int>(currentTexture) : std::nullopt);
+    if (!texture) {
+        return;
+    }
     Edit edit(this, "Change sprite texture");
     m_editLabel = "Change sprite texture";
     m_document.setSpriteTexture(spriteId, texture->tile);
     m_spriteTextures.insert(texture->tile * 256, texture->image);
     rebuildScene();
     for (auto *item : m_scene->items()) {
-        if (dynamic_cast<SpriteItem *>(item)
-            && item->data(spriteIdRole).toULongLong() == spriteId) {
+        if (dynamic_cast<SpriteItem *>(item) && item->data(spriteIdRole).toULongLong() == spriteId) {
             item->setSelected(true);
             break;
         }
@@ -3836,30 +4497,36 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
             const auto axis = event->key() == Qt::Key_X ? AxisConstraint::X : AxisConstraint::Y;
             m_axisConstraint = m_axisConstraint == axis ? AxisConstraint::None : axis;
             clearSplitPreview();
-            QMouseEvent move(QEvent::MouseMove, QPointF(m_axisPointer),
-                QPointF(viewport()->mapToGlobal(m_axisPointer)), Qt::NoButton,
-                QApplication::mouseButtons(), event->modifiers());
+            QMouseEvent move(QEvent::MouseMove, QPointF(m_axisPointer), QPointF(viewport()->mapToGlobal(m_axisPointer)),
+                             Qt::NoButton, QApplication::mouseButtons(), event->modifiers());
             mouseMoveEvent(&move);
             reportStatus(m_axisConstraint == AxisConstraint::None ? "Axis constraint off. X / Y to constrain movement."
-                : m_axisConstraint == AxisConstraint::X ? "Move along map X (Y fixed). X to unlock; Y to switch; Alt disables snapping."
-                : "Move along map Y (X fixed). Y to unlock; X to switch; Alt disables snapping.");
+                         : m_axisConstraint == AxisConstraint::X
+                             ? "Move along map X (Y fixed). X to unlock; Y to switch; Alt disables snapping."
+                             : "Move along map Y (X fixed). Y to unlock; X to switch; Alt disables snapping.");
             viewport()->update();
         }
         event->accept();
         return;
     }
-    if (m_mouseEdit && !m_keyboardMove && (m_draggingVertices || m_draggingSprites)
-        && event->key() == Qt::Key_Escape) {
-        if (m_beforeEdit) { const auto before = *m_beforeEdit; restore(before); }
+    if (m_mouseEdit && !m_keyboardMove && (m_draggingVertices || m_draggingSprites) && event->key() == Qt::Key_Escape) {
+        if (m_beforeEdit) {
+            const auto before = *m_beforeEdit;
+            restore(before);
+        }
         finishPendingEdit();
         setCursor(Qt::CrossCursor);
         event->accept();
         return;
     }
     if (m_transformGesture) {
-        if (event->key() == Qt::Key_Space) m_spaceHeld = true;
-        else if (event->key() == Qt::Key_Escape) finishTransform(true);
-        else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) finishTransform(false);
+        if (event->key() == Qt::Key_Space) {
+            m_spaceHeld = true;
+        } else if (event->key() == Qt::Key_Escape) {
+            finishTransform(true);
+        } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            finishTransform(false);
+        }
         event->accept();
         return;
     }
@@ -3881,10 +4548,14 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         }
     }
     if (m_mode == Mode::Sectors && event->matches(QKeySequence::Copy)) {
-        copySelectedSectors(); event->accept(); return;
+        copySelectedSectors();
+        event->accept();
+        return;
     }
     if (m_mode == Mode::Sectors && event->matches(QKeySequence::Paste)) {
-        pasteCopiedSectors(); event->accept(); return;
+        pasteCopiedSectors();
+        event->accept();
+        return;
     }
     if (m_keyboardMove || m_addingSprite) {
         if (event->key() == Qt::Key_Escape) {
@@ -3900,10 +4571,11 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         if (!event->isAutoRepeat() && !m_mouseEdit) {
             const auto selected = m_scene->selectedItems();
-            if (selected.size() == 1 && dynamic_cast<SpriteItem *>(selected.front()))
+            if (selected.size() == 1 && dynamic_cast<SpriteItem *>(selected.front())) {
                 chooseSpriteTexture(selected.front()->data(spriteIdRole).toULongLong());
-            else
+            } else {
                 reportStatus("Select one sprite to change its texture.");
+            }
         }
         event->accept();
         return;
@@ -3913,17 +4585,14 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
-    const bool controlCopy = event->modifiers().testFlag(Qt::ControlModifier)
-        && event->key() == Qt::Key_C;
-    const bool controlPaste = event->modifiers().testFlag(Qt::ControlModifier)
-        && event->key() == Qt::Key_V;
+    const bool controlCopy = event->modifiers().testFlag(Qt::ControlModifier) && event->key() == Qt::Key_C;
+    const bool controlPaste = event->modifiers().testFlag(Qt::ControlModifier) && event->key() == Qt::Key_V;
     if (m_mode == Mode::Sprites && controlCopy) {
         m_spriteClipboard.clear();
         std::vector<MapDocument::SpriteId> selectedIds;
         for (QGraphicsItem *item : m_scene->selectedItems()) {
             if (dynamic_cast<SpriteItem *>(item)) {
-                selectedIds.push_back(static_cast<MapDocument::SpriteId>(
-                    item->data(spriteIdRole).toULongLong()));
+                selectedIds.push_back(static_cast<MapDocument::SpriteId>(item->data(spriteIdRole).toULongLong()));
             }
         }
         std::sort(selectedIds.begin(), selectedIds.end());
@@ -3964,9 +4633,10 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         rebuildScene();
         m_scene->clearSelection();
         for (QGraphicsItem *item : m_scene->items()) {
-            if (!dynamic_cast<SpriteItem *>(item)) continue;
-            const auto id = static_cast<MapDocument::SpriteId>(
-                item->data(spriteIdRole).toULongLong());
+            if (!dynamic_cast<SpriteItem *>(item)) {
+                continue;
+            }
+            const auto id = static_cast<MapDocument::SpriteId>(item->data(spriteIdRole).toULongLong());
             if (std::find(pasted.begin(), pasted.end(), id) != pasted.end()) {
                 item->setSelected(true);
             }
@@ -3978,23 +4648,30 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
     }
 
     std::unique_ptr<Edit> edit;
-    if (event->key() == Qt::Key_Delete) edit = std::make_unique<Edit>(this, "Delete selection");
+    if (event->key() == Qt::Key_Delete) {
+        edit = std::make_unique<Edit>(this, "Delete selection");
+    }
     if (event->key() == Qt::Key_Delete && m_mode == Mode::Vertices) {
         std::vector<MapDocument::VertexId> ids;
         for (auto *item : m_scene->selectedItems()) {
-            if (dynamic_cast<VertexItem *>(item)) { ids.push_back(item->data(vertexIdRole).toULongLong()); }
+            if (dynamic_cast<VertexItem *>(item)) {
+                ids.push_back(item->data(vertexIdRole).toULongLong());
+            }
         }
         if (!ids.empty()) {
             QString error;
-            if (m_document.removeVertices(ids,error)) {
+            if (m_document.removeVertices(ids, error)) {
                 m_draggingVertices = false;
                 m_draggedVertices.clear();
                 rebuildScene();
                 updateProperties();
                 reportStatus(QString("%1 vertex/vertices deleted").arg(ids.size()));
-            } else { reportStatus(error); }
+            } else {
+                reportStatus(error);
+            }
         }
-        event->accept(); return;
+        event->accept();
+        return;
     }
 
     if (event->key() == Qt::Key_Delete && m_mode == Mode::Sectors) {
@@ -4009,8 +4686,13 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
                 setCursor(Qt::CrossCursor);
                 rebuildScene();
                 updateProperties();
-                reportStatus(QString("%1 sector(s) and their sprites deleted. Shared boundaries remain solid walls; move the player start if it was inside.").arg(count));
-            } else { reportStatus(error); }
+                reportStatus(
+                    QString(
+                        "%1 sector(s) and their sprites deleted. Shared boundaries remain solid walls; move the player start if it was inside.")
+                        .arg(count));
+            } else {
+                reportStatus(error);
+            }
         }
         event->accept();
         return;
@@ -4018,15 +4700,16 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
 
     if (event->key() == Qt::Key_Delete && m_mode == Mode::Lines) {
         if (!m_document.supportsLineDeletion()) {
-            reportStatus(m_document.hasTror() ? "Disconnect TROR before deleting lines." : "Line deletion is not yet supported for this imported map's complex effect geometry.");
+            reportStatus(m_document.hasTror()
+                             ? "Disconnect TROR before deleting lines."
+                             : "Line deletion is not yet supported for this imported map's complex effect geometry.");
             event->accept();
             return;
         }
         std::vector<MapDocument::WallId> wallIds;
         for (QGraphicsItem *item : m_scene->selectedItems()) {
             if (auto *wall = dynamic_cast<WallItem *>(item)) {
-                wallIds.push_back(static_cast<MapDocument::WallId>(
-                    wall->data(wallIdRole).toULongLong()));
+                wallIds.push_back(static_cast<MapDocument::WallId>(wall->data(wallIdRole).toULongLong()));
             }
         }
         if (!wallIds.empty()) {
@@ -4047,8 +4730,7 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         std::vector<MapDocument::SpriteId> spriteIds;
         for (QGraphicsItem *item : m_scene->selectedItems()) {
             if (auto *sprite = dynamic_cast<SpriteItem *>(item)) {
-                spriteIds.push_back(static_cast<MapDocument::SpriteId>(
-                    sprite->data(spriteIdRole).toULongLong()));
+                spriteIds.push_back(static_cast<MapDocument::SpriteId>(sprite->data(spriteIdRole).toULongLong()));
             }
         }
         if (!spriteIds.empty()) {
@@ -4074,8 +4756,7 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
-    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
-        && !m_drawingPoints.empty()) {
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !m_drawingPoints.empty()) {
         finishDrawing(m_drawTool != DrawTool::Freeform, m_drawTool == DrawTool::Freeform);
         event->accept();
         return;
@@ -4101,7 +4782,9 @@ void MapEditor::hideEvent(QHideEvent *event)
     finishReferenceGesture(true);
     m_referenceCalibrating = false;
     m_referenceCalibrationStart.reset();
-    if (m_referenceDialog) m_referenceDialog->hide();
+    if (m_referenceDialog) {
+        m_referenceDialog->hide();
+    }
     finishTransform(true);
     QGraphicsView::hideEvent(event);
 }
@@ -4128,23 +4811,29 @@ void MapEditor::focusOutEvent(QFocusEvent *event)
 
 void MapEditor::setDrawTool(DrawTool tool)
 {
-    if (m_drawTool != tool) cancelDrawing();
+    if (m_drawTool != tool) {
+        cancelDrawing();
+    }
     m_drawTool = tool;
     setMode(Mode::Draw);
     reportStatus(tool == DrawTool::Freeform
-        ? "Draw: click vertices | Close: click first vertex | Cancel: Esc"
-        : "Shape: click anchor, then size | Rectangle: Shift for square | Cancel: Esc");
+                     ? "Draw: click vertices | Close: click first vertex | Cancel: Esc"
+                     : "Shape: click anchor, then size | Rectangle: Shift for square | Cancel: Esc");
 }
 
 void MapEditor::setShapeSides(int sides)
 {
     m_shapeSides = std::clamp(sides, 3, 128);
-    if (!m_drawingPoints.empty() && m_drawTool != DrawTool::Freeform) updatePreview(m_shapeCursor);
+    if (!m_drawingPoints.empty() && m_drawTool != DrawTool::Freeform) {
+        updatePreview(m_shapeCursor);
+    }
 }
 
 std::vector<QPointF> MapEditor::shapePoints(const QPointF &cursor) const
 {
-    if (m_drawingPoints.empty()) return {};
+    if (m_drawingPoints.empty()) {
+        return {};
+    }
     const auto anchor = m_drawingPoints.front();
     if (m_drawTool == DrawTool::Rectangle) {
         const auto a = m_scene->toGrid(anchor);
@@ -4153,8 +4842,8 @@ std::vector<QPointF> MapEditor::shapePoints(const QPointF &cursor) const
             const auto side = std::max(std::abs(delta.x()), std::abs(delta.y()));
             delta = QPointF(std::copysign(side, delta.x()), std::copysign(side, delta.y()));
         }
-        return {anchor, m_scene->fromGrid(a + QPointF(delta.x(), 0)),
-                m_scene->fromGrid(a + delta), m_scene->fromGrid(a + QPointF(0, delta.y()))};
+        return {anchor, m_scene->fromGrid(a + QPointF(delta.x(), 0)), m_scene->fromGrid(a + delta),
+                m_scene->fromGrid(a + QPointF(0, delta.y()))};
     }
     const auto delta = cursor - anchor;
     const auto radius = std::hypot(delta.x(), delta.y());
@@ -4182,25 +4871,29 @@ void MapEditor::addDrawingPoint(const QPointF &position)
 
     m_drawingPoints.push_back(position);
     if (m_geometryMode == GeometryMode::Connect && m_drawingPoints.size() >= 2) {
-        const bool onWall = std::any_of(m_document.walls().begin(), m_document.walls().end(),
-            [&](const MapDocument::Wall &wall) {
-                if (!wallEditable(&wall - m_document.walls().data())) { return false; }
+        const bool onWall =
+            std::any_of(m_document.walls().begin(), m_document.walls().end(), [&](const MapDocument::Wall &wall) {
+                if (!wallEditable(&wall - m_document.walls().data())) {
+                    return false;
+                }
                 const auto a = m_document.vertices()[wall.start].position;
                 const auto b = m_document.vertices()[wall.end].position;
                 const auto delta = b - a, offset = position - a;
                 const qreal length = std::hypot(delta.x(), delta.y());
                 return length > 0 && QPointF::dotProduct(position - a, position - b) <= 0
-                    && std::abs(offset.x() * delta.y() - offset.y() * delta.x()) / length <= 0.001;
+                       && std::abs(offset.x() * delta.y() - offset.y() * delta.x()) / length <= 0.001;
             });
-        if (onWall && finishDrawing(false, false)) return;
+        if (onWall && finishDrawing(false, false)) {
+            return;
+        }
     }
     updatePreview(position);
 }
 
 bool MapEditor::finishDrawing(bool close, bool discardOnFailure)
 {
-    return commitDrawing(m_drawTool == DrawTool::Freeform ? m_drawingPoints : shapePoints(m_shapeCursor),
-                         close, discardOnFailure);
+    return commitDrawing(m_drawTool == DrawTool::Freeform ? m_drawingPoints : shapePoints(m_shapeCursor), close,
+                         discardOnFailure);
 }
 
 bool MapEditor::commitDrawing(const std::vector<QPointF> &points, bool close, bool discardOnFailure)
@@ -4223,15 +4916,20 @@ bool MapEditor::commitDrawing(const std::vector<QPointF> &points, bool close, bo
         }
     }
     const auto oldCount = m_document.sectors().size();
-    const bool sectorCreated = m_document.addPolyline(points, close, &error,
-        m_geometryMode == GeometryMode::Independent
-            ? std::optional<std::set<MapDocument::SectorId>>(std::set<MapDocument::SectorId>{})
-            : editingScope());
+    const bool sectorCreated =
+        m_document.addPolyline(points, close, &error,
+                               m_geometryMode == GeometryMode::Independent
+                                   ? std::optional<std::set<MapDocument::SectorId>>(std::set<MapDocument::SectorId>{})
+                                   : editingScope());
     if (sectorCreated && m_editingScope) {
-        for (auto id = oldCount; id < m_document.sectors().size(); ++id) { m_editingScope->insert(id); }
+        for (auto id = oldCount; id < m_document.sectors().size(); ++id) {
+            m_editingScope->insert(id);
+        }
         rememberScopeTopology();
     }
-    if (sectorCreated) rememberScopeTopology();
+    if (sectorCreated) {
+        rememberScopeTopology();
+    }
     if (!sectorCreated && !discardOnFailure) {
         reportStatus(error.isEmpty() ? "Cannot create this shape" : error);
         return false;
@@ -4269,8 +4967,11 @@ void MapEditor::updatePreview(const QPointF &cursorPosition)
     for (std::size_t index = 1; index < points.size(); ++index) {
         path.lineTo(points[index]);
     }
-    if (m_drawTool == DrawTool::Freeform) path.lineTo(cursorPosition);
-    else path.closeSubpath();
+    if (m_drawTool == DrawTool::Freeform) {
+        path.lineTo(cursorPosition);
+    } else {
+        path.closeSubpath();
+    }
 
     if (!m_previewItem) {
         m_previewItem = m_scene->addPath(path, cosmeticPen(QColor(80, 210, 255), 2.0));
@@ -4285,8 +4986,8 @@ void MapEditor::updatePreview(const QPointF &cursorPosition)
     m_previewLengthItem->setVisible(length > 0.0);
     if (m_drawTool == DrawTool::Rectangle) {
         m_previewLengthItem->setText(QString("%1 × %2")
-            .arg(QLineF(points[0], points[1]).length(), 0, 'f', 1)
-            .arg(QLineF(points[1], points[2]).length(), 0, 'f', 1));
+                                         .arg(QLineF(points[0], points[1]).length(), 0, 'f', 1)
+                                         .arg(QLineF(points[1], points[2]).length(), 0, 'f', 1));
     } else if (m_drawTool != DrawTool::Freeform) {
         m_previewLengthItem->setText(QString("Radius %1 | %2 sides").arg(length, 0, 'f', 1).arg(m_shapeSides));
     } else {
@@ -4296,14 +4997,16 @@ void MapEditor::updatePreview(const QPointF &cursorPosition)
     const QRectF labelBounds = m_previewLengthItem->boundingRect();
     // Keep the label horizontal and its gap fixed in pixels at every zoom.
     const QPointF offset = std::abs(segment.dx()) >= std::abs(segment.dy())
-        ? QPointF(-labelBounds.width() / 2.0, -labelBounds.height() - 8.0)
-        : QPointF(8.0, -labelBounds.height() / 2.0);
+                               ? QPointF(-labelBounds.width() / 2.0, -labelBounds.height() - 8.0)
+                               : QPointF(8.0, -labelBounds.height() / 2.0);
     m_previewLengthItem->setTransform(QTransform::fromTranslate(offset.x(), offset.y()));
 }
 
 void MapEditor::setSectorFill(SectorFill fill)
 {
-    if (m_sectorFill == fill) return;
+    if (m_sectorFill == fill) {
+        return;
+    }
     m_sectorFill = fill;
     updateSectorTextures();
 }
@@ -4313,13 +5016,17 @@ void MapEditor::updateSectorTextures()
     QMap<int, QImage> textures;
     for (QGraphicsItem *item : m_scene->items()) {
         auto *sectorItem = dynamic_cast<SectorItem *>(item);
-        if (!sectorItem) continue;
+        if (!sectorItem) {
+            continue;
+        }
         const auto sectorId = static_cast<std::size_t>(item->data(sectorIdRole).toULongLong());
         QImage image;
         if (m_sectorFill != SectorFill::Plain && m_textureResolver && sectorId < m_document.sectors().size()) {
             const auto &sector = m_document.sectors()[sectorId];
             const int tile = m_sectorFill == SectorFill::Floor ? sector.floorTexture : sector.ceilingTexture;
-            if (!textures.contains(tile)) textures.insert(tile, m_textureResolver(tile, 0));
+            if (!textures.contains(tile)) {
+                textures.insert(tile, m_textureResolver(tile, 0));
+            }
             image = textures.value(tile);
         }
         sectorItem->setTexture(image);
@@ -4337,7 +5044,9 @@ void MapEditor::updateScreenSizedItems()
     const auto indexMethod = m_scene->itemIndexMethod();
     m_scene->setItemIndexMethod(QGraphicsScene::NoIndex);
     const qreal inverseZoom = 1.0 / std::abs(transform().m11());
-    for (auto *item : m_screenSizedItems) { item->setScale(inverseZoom); }
+    for (auto *item : m_screenSizedItems) {
+        item->setScale(inverseZoom);
+    }
     m_scene->setItemIndexMethod(indexMethod);
 }
 
@@ -4349,7 +5058,11 @@ void MapEditor::rebuildScene()
         for (std::size_t s = 0; !changed && s < m_scopeTopology.size(); ++s) {
             changed = m_scopeTopology[s] != m_document.sectors()[s].walls;
         }
-        if (changed) { m_editingScope.reset(); m_hiddenSectors.clear(); m_hasPreviousScope = false; }
+        if (changed) {
+            m_editingScope.reset();
+            m_hiddenSectors.clear();
+            m_hasPreviousScope = false;
+        }
     }
     m_splitPreviewItem = nullptr;
     m_splitWall.reset();
@@ -4365,11 +5078,14 @@ void MapEditor::rebuildScene()
         path.setFillRule(Qt::OddEvenFill);
         for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
             const auto position = m_document.vertices()[sector.vertices[i]].position;
-            if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end())
+            if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
                 path.moveTo(position);
-            else
+            } else {
                 path.lineTo(position);
-            if (sector.nextWallIndex(i) <= i) path.closeSubpath();
+            }
+            if (sector.nextWallIndex(i) <= i) {
+                path.closeSubpath();
+            }
         }
         auto *item = new SectorItem(path);
         item->setInteractive(m_mode == Mode::Sectors);
@@ -4390,8 +5106,7 @@ void MapEditor::rebuildScene()
         item->setZValue(1.0);
     }
 
-    for (MapDocument::VertexId vertexId = 0;
-         vertexId < m_document.vertices().size(); ++vertexId) {
+    for (MapDocument::VertexId vertexId = 0; vertexId < m_document.vertices().size(); ++vertexId) {
         const MapDocument::Vertex &vertex = m_document.vertices()[vertexId];
         auto *item = new VertexItem(m_markerPaintCache);
         m_screenSizedItems.push_back(item);
@@ -4402,8 +5117,7 @@ void MapEditor::rebuildScene()
         item->setZValue(10.0);
     }
 
-    for (MapDocument::SpriteId spriteId = 0;
-         spriteId < m_document.sprites().size(); ++spriteId) {
+    for (MapDocument::SpriteId spriteId = 0; spriteId < m_document.sprites().size(); ++spriteId) {
         const MapDocument::Sprite &sprite = m_document.sprites()[spriteId];
         const int key = sprite.texture * 256 + sprite.palette;
         auto *item = new SpriteItem(m_spriteTextures.value(key), sprite.angle, m_markerPaintCache);
@@ -4433,7 +5147,9 @@ void MapEditor::rebuildScene()
 
 void MapEditor::updateProperties() const
 {
-    if (trorLayersChanged) trorLayersChanged();
+    if (trorLayersChanged) {
+        trorLayersChanged();
+    }
     std::optional<MapDocument::WallId> firstWall;
     const auto selected = m_scene->selectedItems();
     if (m_propertiesCallback && m_mode == Mode::Sectors && selected.size() == 1
@@ -4466,13 +5182,12 @@ void MapEditor::updateProperties() const
                 const bool reversed = wall.isTwoSided() ? m_wallSideReversed : wall.reverseSector.has_value();
                 wallItem->setEditingSide(reversed);
                 SelectionProperties properties{};
-                properties.wall = WallProperties{reversed ? wall.reverseSide : wall.forwardSide,
-                                                wall.forwardSector, wall.reverseSector, reversed,
-                                                QLineF(m_document.vertices()[wall.start].position,
-                                                       m_document.vertices()[wall.end].position).length()};
+                properties.wall = WallProperties{
+                    reversed ? wall.reverseSide : wall.forwardSide, wall.forwardSector, wall.reverseSector, reversed,
+                    QLineF(m_document.vertices()[wall.start].position, m_document.vertices()[wall.end].position)
+                        .length()};
                 if (wall.isTwoSided()) {
-                    properties.wall->oppositeTexture =
-                        reversed ? wall.forwardSide.texture : wall.reverseSide.texture;
+                    properties.wall->oppositeTexture = reversed ? wall.forwardSide.texture : wall.reverseSide.texture;
                 }
                 m_propertiesCallback(properties);
                 return;
@@ -4483,8 +5198,7 @@ void MapEditor::updateProperties() const
     }
     if (m_mode == Mode::Sectors) {
         if (dynamic_cast<SectorItem *>(item)) {
-            const auto sectorId = static_cast<std::size_t>(
-                item->data(sectorIdRole).toULongLong());
+            const auto sectorId = static_cast<std::size_t>(item->data(sectorIdRole).toULongLong());
             if (sectorId < m_document.sectors().size()) {
                 const auto &sector = m_document.sectors()[sectorId];
                 SelectionProperties properties{};
@@ -4499,21 +5213,19 @@ void MapEditor::updateProperties() const
     }
     if (dynamic_cast<PlayerStartItem *>(item)) {
         const MapDocument::PlayerStart &playerStart = m_document.playerStart();
-        m_propertiesCallback(SelectionProperties{
-            playerStart.position.x(), playerStart.position.y(), playerStart.z,
-            playerStart.angle, std::nullopt, std::nullopt, std::nullopt});
+        m_propertiesCallback(SelectionProperties{playerStart.position.x(), playerStart.position.y(), playerStart.z,
+                                                 playerStart.angle, std::nullopt, std::nullopt, std::nullopt});
         return;
     }
 
     auto *spriteItem = dynamic_cast<SpriteItem *>(item);
     if (spriteItem) {
-        const auto spriteId = static_cast<MapDocument::SpriteId>(
-            spriteItem->data(spriteIdRole).toULongLong());
+        const auto spriteId = static_cast<MapDocument::SpriteId>(spriteItem->data(spriteIdRole).toULongLong());
         if (spriteId < m_document.sprites().size()) {
             const MapDocument::Sprite &sprite = m_document.sprites()[spriteId];
-            m_propertiesCallback(SelectionProperties{
-                sprite.position.x(), sprite.position.y(), sprite.z, sprite.angle,
-                sprite.texture, sprite.hitag, sprite.lotag, std::nullopt, std::nullopt, sprite});
+            m_propertiesCallback(SelectionProperties{sprite.position.x(), sprite.position.y(), sprite.z, sprite.angle,
+                                                     sprite.texture, sprite.hitag, sprite.lotag, std::nullopt,
+                                                     std::nullopt, sprite});
             return;
         }
     }
@@ -4524,13 +5236,14 @@ void MapEditor::reportStatus(const QString &message) const
 {
     if (m_statusCallback) {
         const auto suffix = m_axisConstraint == AxisConstraint::None || !axisOrigin() ? QString{}
-            : m_axisConstraint == AxisConstraint::X ? QString(" · X only (Y fixed)") : QString(" · Y only (X fixed)");
+                            : m_axisConstraint == AxisConstraint::X                   ? QString(" · X only (Y fixed)")
+                                                                                      : QString(" · Y only (X fixed)");
         m_statusCallback(message + suffix);
     }
 }
 
 namespace {
-const QPointF referenceCorners[] = {{0,0}, {1,0}, {1,1}, {0,1}};
+const QPointF referenceCorners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
 constexpr qreal maxReferenceSize = 262144;
 
 QImage readReferencePixels(const QString &filename, QString &error)
@@ -4543,7 +5256,9 @@ QImage readReferencePixels(const QString &filename, QString &error)
         return {};
     }
     auto image = reader.read();
-    if (image.isNull()) error = "Cannot load reference image " + filename + ": " + reader.errorString();
+    if (image.isNull()) {
+        error = "Cannot load reference image " + filename + ": " + reader.errorString();
+    }
     return image;
 }
 }
@@ -4551,23 +5266,33 @@ QImage readReferencePixels(const QString &filename, QString &error)
 QJsonObject ReferenceImage::metadata(const QString &directory) const
 {
     return {{"file", directory.isEmpty() ? filename : QDir(directory).relativeFilePath(filename)},
-        {"x", position.x()}, {"y", position.y()}, {"width", size.width()}, {"height", size.height()},
-        {"rotation", rotation}, {"opacity", opacity}, {"visible", visible}, {"locked", locked},
-        {"keepAspect", keepAspect}};
+            {"x", position.x()},
+            {"y", position.y()},
+            {"width", size.width()},
+            {"height", size.height()},
+            {"rotation", rotation},
+            {"opacity", opacity},
+            {"visible", visible},
+            {"locked", locked},
+            {"keepAspect", keepAspect}};
 }
 
-bool ReferenceImage::fromMetadata(const QJsonObject &json, const QString &directory,
-                                  ReferenceImage &result, QString &error)
+bool ReferenceImage::fromMetadata(const QJsonObject &json, const QString &directory, ReferenceImage &result,
+                                  QString &error)
 {
     error.clear();
     for (const auto *key : {"x", "y", "width", "height", "rotation", "opacity"}) {
         if (!json[key].isDouble() || !std::isfinite(json[key].toDouble())) {
-            error = "Invalid reference-image number: " + QString(key); return false;
+            error = "Invalid reference-image number: " + QString(key);
+            return false;
         }
     }
     ReferenceImage value;
     value.filename = json["file"].toString();
-    if (value.filename.isEmpty()) { error = "Reference-image filename is missing."; return false; }
+    if (value.filename.isEmpty()) {
+        error = "Reference-image filename is missing.";
+        return false;
+    }
     value.filename = QFileInfo(QDir(directory).absoluteFilePath(value.filename)).absoluteFilePath();
     value.position = {json["x"].toDouble(), json["y"].toDouble()};
     value.size = {json["width"].toDouble(), json["height"].toDouble()};
@@ -4577,10 +5302,11 @@ bool ReferenceImage::fromMetadata(const QJsonObject &json, const QString &direct
     value.locked = json["locked"].toBool(true);
     value.keepAspect = json["keepAspect"].toBool(true);
     if (std::abs(value.position.x()) > sceneExtent || std::abs(value.position.y()) > sceneExtent
-        || value.size.width() < 1 || value.size.height() < 1
-        || value.size.width() > maxReferenceSize || value.size.height() > maxReferenceSize
-        || std::abs(value.rotation) > 360 || value.opacity < 0 || value.opacity > 1) {
-        error = "Reference-image placement is outside the supported range."; return false;
+        || value.size.width() < 1 || value.size.height() < 1 || value.size.width() > maxReferenceSize
+        || value.size.height() > maxReferenceSize || std::abs(value.rotation) > 360 || value.opacity < 0
+        || value.opacity > 1) {
+        error = "Reference-image placement is outside the supported range.";
+        return false;
     }
     // Retain placement even when the external file is missing, so loading and
     // saving a map on another machine never silently discards the reference.
@@ -4597,7 +5323,9 @@ void MapEditor::referenceImageUpdated()
     }
     m_scene->invalidate(m_scene->sceneRect(), QGraphicsScene::BackgroundLayer);
     viewport()->update();
-    if (m_refreshReferenceControls) m_refreshReferenceControls();
+    if (m_refreshReferenceControls) {
+        m_refreshReferenceControls();
+    }
 }
 
 QJsonObject MapEditor::referenceImageMetadata() const
@@ -4608,10 +5336,13 @@ QJsonObject MapEditor::referenceImageMetadata() const
 bool MapEditor::restoreReferenceImage(const QJsonObject &metadata, QString &error)
 {
     error.clear();
-    if (metadata.isEmpty()) m_referenceImage.reset();
-    else {
+    if (metadata.isEmpty()) {
+        m_referenceImage.reset();
+    } else {
         ReferenceImage reference;
-        if (!ReferenceImage::fromMetadata(metadata, {}, reference, error)) return false;
+        if (!ReferenceImage::fromMetadata(metadata, {}, reference, error)) {
+            return false;
+        }
         m_referenceImage = std::move(reference);
     }
     referenceImageUpdated();
@@ -4622,7 +5353,9 @@ bool MapEditor::loadReferenceImage(const QString &filename, QString &error)
 {
     error.clear();
     auto image = readReferencePixels(filename, error);
-    if (image.isNull()) return false;
+    if (image.isNull()) {
+        return false;
+    }
     finishPendingEdit();
     Edit edit(this, "Load reference image");
     ReferenceImage reference = m_referenceImage.value_or(ReferenceImage{});
@@ -4631,7 +5364,7 @@ bool MapEditor::loadReferenceImage(const QString &filename, QString &error)
     if (!m_referenceImage) {
         reference.size = QSizeF(image.size());
         const auto center = mapToScene(viewport()->rect().center());
-        reference.position = center - QPointF(reference.size.width()/2, reference.size.height()/2);
+        reference.position = center - QPointF(reference.size.width() / 2, reference.size.height() / 2);
         reference.position.setX(std::clamp(reference.position.x(), -sceneExtent, sceneExtent));
         reference.position.setY(std::clamp(reference.position.y(), -sceneExtent, sceneExtent));
     }
@@ -4643,13 +5376,18 @@ bool MapEditor::loadReferenceImage(const QString &filename, QString &error)
 bool MapEditor::saveReferenceImage(const QString &mapFilename, QString &error) const
 {
     const QString filename = mapFilename + ".dukebuilder.json";
-    if (!m_referenceImage && !QFileInfo::exists(filename)) return true;
-    QJsonObject json{{"version", 1}, {"referenceImage", m_referenceImage
-        ? QJsonValue(m_referenceImage->metadata(QFileInfo(mapFilename).absolutePath())) : QJsonValue::Null}};
+    if (!m_referenceImage && !QFileInfo::exists(filename)) {
+        return true;
+    }
+    QJsonObject json{{"version", 1},
+                     {"referenceImage",
+                      m_referenceImage ? QJsonValue(m_referenceImage->metadata(QFileInfo(mapFilename).absolutePath()))
+                                       : QJsonValue::Null}};
     QSaveFile file(filename);
     const auto bytes = QJsonDocument(json).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        error = file.errorString(); return false;
+        error = file.errorString();
+        return false;
     }
     return true;
 }
@@ -4662,32 +5400,42 @@ void MapEditor::readReferenceImage(const QString &mapFilename)
     QFile file(mapFilename + ".dukebuilder.json");
     QString error;
     if (file.exists()) {
-        if (!file.open(QIODevice::ReadOnly)) error = file.errorString();
-        else if (file.size() > 65536) error = "Reference-image metadata exceeds 64 KiB.";
-        else {
+        if (!file.open(QIODevice::ReadOnly)) {
+            error = file.errorString();
+        } else if (file.size() > 65536) {
+            error = "Reference-image metadata exceeds 64 KiB.";
+        } else {
             QJsonParseError parse;
             const auto doc = QJsonDocument::fromJson(file.readAll(), &parse);
             const auto json = doc.object();
-            if (parse.error != QJsonParseError::NoError || !doc.isObject() || json["version"].toInt() != 1)
+            if (parse.error != QJsonParseError::NoError || !doc.isObject() || json["version"].toInt() != 1) {
                 error = "Unsupported or invalid reference-image metadata.";
-            else if (!json["referenceImage"].isNull()) {
+            } else if (!json["referenceImage"].isNull()) {
                 ReferenceImage reference;
                 if (ReferenceImage::fromMetadata(json["referenceImage"].toObject(),
-                        QFileInfo(mapFilename).absolutePath(), reference, error)) m_referenceImage = std::move(reference);
+                                                 QFileInfo(mapFilename).absolutePath(), reference, error)) {
+                    m_referenceImage = std::move(reference);
+                }
             }
         }
     }
     referenceImageUpdated();
     if (!error.isEmpty()) {
-        if (referenceImageWarning) referenceImageWarning(error);
-        else reportStatus(error);
+        if (referenceImageWarning) {
+            referenceImageWarning(error);
+        } else {
+            reportStatus(error);
+        }
     }
 }
 
 void MapEditor::showReferenceImageControls()
 {
     if (m_referenceDialog) {
-        m_referenceDialog->show(); m_referenceDialog->raise(); m_referenceDialog->activateWindow(); return;
+        m_referenceDialog->show();
+        m_referenceDialog->raise();
+        m_referenceDialog->activateWindow();
+        return;
     }
     auto *dialog = new QDialog(this);
     dialog->setObjectName("referenceImageDialog");
@@ -4704,8 +5452,12 @@ void MapEditor::showReferenceImageControls()
     layout->addRow(load);
     const auto number = [&](const char *name, const QString &label, qreal low, qreal high) {
         auto *box = new QDoubleSpinBox(dialog);
-        box->setObjectName(name); box->setRange(low, high); box->setDecimals(3);
-        box->setKeyboardTracking(false); layout->addRow(label, box); return box;
+        box->setObjectName(name);
+        box->setRange(low, high);
+        box->setDecimals(3);
+        box->setKeyboardTracking(false);
+        layout->addRow(label, box);
+        return box;
     };
     auto *x = number("referenceX", "X (map units)", -sceneExtent, sceneExtent);
     auto *y = number("referenceY", "Y (map units)", -sceneExtent, sceneExtent);
@@ -4715,61 +5467,113 @@ void MapEditor::showReferenceImageControls()
     auto *opacity = number("referenceOpacity", "Opacity (%)", 0, 100);
     opacity->setDecimals(0);
     const auto check = [&](const char *name, const QString &label) {
-        auto *box = new QCheckBox(label, dialog); box->setObjectName(name); layout->addRow(box); return box;
+        auto *box = new QCheckBox(label, dialog);
+        box->setObjectName(name);
+        layout->addRow(box);
+        return box;
     };
     auto *aspect = check("referenceAspect", "Preserve aspect ratio");
     auto *visible = check("referenceVisible", "Show image");
     auto *locked = check("referenceLocked", "Lock image for tracing");
     auto *calibrate = new QPushButton("Calibrate scale using two points…", dialog);
-    calibrate->setObjectName("calibrateReferenceImage"); layout->addRow(calibrate);
+    calibrate->setObjectName("calibrateReferenceImage");
+    layout->addRow(calibrate);
     auto *remove = new QPushButton("Remove image", dialog);
-    remove->setObjectName("removeReferenceImage"); layout->addRow(remove);
-    auto *hint = new QLabel("Unlock to drag the image or its corner handles in the map. Lock it to draw walls on top. Alt disables move snapping. Escape cancels a drag or calibration.\n\nThe source image stays external; placement is saved beside the map.", dialog);
-    hint->setWordWrap(true); layout->addRow(hint);
-    auto *close = new QDialogButtonBox(QDialogButtonBox::Close, dialog); layout->addRow(close);
+    remove->setObjectName("removeReferenceImage");
+    layout->addRow(remove);
+    auto *hint = new QLabel(
+        "Unlock to drag the image or its corner handles in the map. Lock it to draw walls on top. Alt disables move snapping. Escape cancels a drag or calibration.\n\nThe source image stays external; placement is saved beside the map.",
+        dialog);
+    hint->setWordWrap(true);
+    layout->addRow(hint);
+    auto *close = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    layout->addRow(close);
     connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::close);
     const QPointer<QDialog> guard(dialog);
     m_refreshReferenceControls = [=] {
-        if (!guard) return;
+        if (!guard) {
+            return;
+        }
         const bool present = m_referenceImage.has_value();
-        filename->setText(present ? m_referenceImage->filename
-            + (m_referenceImage->image.isNull() ? "\nImage unavailable. Reload the file to display it." : "") : "No reference image loaded.");
-        for (auto *box : {x,y,width,height,rotation,opacity}) box->setEnabled(present);
-        for (auto *box : {aspect,visible,locked}) box->setEnabled(present);
-        calibrate->setEnabled(present && !m_referenceImage->image.isNull()); remove->setEnabled(present);
-        if (!present) return;
+        filename->setText(
+            present
+                ? m_referenceImage->filename
+                      + (m_referenceImage->image.isNull() ? "\nImage unavailable. Reload the file to display it." : "")
+                : "No reference image loaded.");
+        for (auto *box : {x, y, width, height, rotation, opacity}) {
+            box->setEnabled(present);
+        }
+        for (auto *box : {aspect, visible, locked}) {
+            box->setEnabled(present);
+        }
+        calibrate->setEnabled(present && !m_referenceImage->image.isNull());
+        remove->setEnabled(present);
+        if (!present) {
+            return;
+        }
         const auto &r = *m_referenceImage;
-        const qreal values[] = {r.position.x(), r.position.y(), r.size.width(), r.size.height(), r.rotation, r.opacity*100};
+        const qreal values[] = {r.position.x(),  r.position.y(), r.size.width(),
+                                r.size.height(), r.rotation,     r.opacity * 100};
         int index = 0;
-        for (auto *box : {x,y,width,height,rotation,opacity}) { const QSignalBlocker blocker(box); box->setValue(values[index++]); }
-        { const QSignalBlocker blocker(aspect); aspect->setChecked(r.keepAspect); }
-        { const QSignalBlocker blocker(visible); visible->setChecked(r.visible); }
-        { const QSignalBlocker blocker(locked); locked->setChecked(r.locked); }
+        for (auto *box : {x, y, width, height, rotation, opacity}) {
+            const QSignalBlocker blocker(box);
+            box->setValue(values[index++]);
+        }
+        {
+            const QSignalBlocker blocker(aspect);
+            aspect->setChecked(r.keepAspect);
+        }
+        {
+            const QSignalBlocker blocker(visible);
+            visible->setChecked(r.visible);
+        }
+        {
+            const QSignalBlocker blocker(locked);
+            locked->setChecked(r.locked);
+        }
     };
     connect(load, &QPushButton::clicked, dialog, [this, dialog] {
-        const auto path = QFileDialog::getOpenFileName(dialog, "Load reference image", {}, "Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)");
-        if (path.isEmpty()) return;
+        const auto path = QFileDialog::getOpenFileName(dialog, "Load reference image", {},
+                                                       "Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)");
+        if (path.isEmpty()) {
+            return;
+        }
         QString error;
-        if (!loadReferenceImage(path, error)) QMessageBox::warning(dialog, "Reference image", error);
+        if (!loadReferenceImage(path, error)) {
+            QMessageBox::warning(dialog, "Reference image", error);
+        }
     });
-    for (auto *box : {x,y,width,height,rotation,opacity}) {
+    for (auto *box : {x, y, width, height, rotation, opacity}) {
         connect(box, &QDoubleSpinBox::valueChanged, dialog, [=](double) {
-            if (!m_referenceImage) return;
+            if (!m_referenceImage) {
+                return;
+            }
             Edit edit(this, "Change reference image");
             auto &r = *m_referenceImage;
-            const qreal ratio = r.size.width()/r.size.height();
+            const qreal ratio = r.size.width() / r.size.height();
             qreal w = width->value(), h = height->value();
-            if (r.keepAspect && box == width) h = w/ratio;
-            if (r.keepAspect && box == height) w = h*ratio;
-            if (w < 1 || h < 1 || w > maxReferenceSize || h > maxReferenceSize) { referenceImageUpdated(); return; }
-            r.position = {x->value(), y->value()}; r.size = {w,h};
-            r.rotation = rotation->value(); r.opacity = opacity->value()/100;
+            if (r.keepAspect && box == width) {
+                h = w / ratio;
+            }
+            if (r.keepAspect && box == height) {
+                w = h * ratio;
+            }
+            if (w < 1 || h < 1 || w > maxReferenceSize || h > maxReferenceSize) {
+                referenceImageUpdated();
+                return;
+            }
+            r.position = {x->value(), y->value()};
+            r.size = {w, h};
+            r.rotation = rotation->value();
+            r.opacity = opacity->value() / 100;
             referenceImageUpdated();
         });
     }
-    for (auto *box : {aspect,visible,locked}) {
+    for (auto *box : {aspect, visible, locked}) {
         connect(box, &QCheckBox::toggled, dialog, [=](bool) {
-            if (!m_referenceImage) return;
+            if (!m_referenceImage) {
+                return;
+            }
             Edit edit(this, "Change reference image");
             m_referenceImage->keepAspect = aspect->isChecked();
             m_referenceImage->visible = visible->isChecked();
@@ -4778,16 +5582,26 @@ void MapEditor::showReferenceImageControls()
         });
     }
     connect(remove, &QPushButton::clicked, dialog, [this] {
-        Edit edit(this, "Remove reference image"); m_referenceImage.reset(); referenceImageUpdated();
+        Edit edit(this, "Remove reference image");
+        m_referenceImage.reset();
+        referenceImageUpdated();
     });
     connect(calibrate, &QPushButton::clicked, dialog, [this] {
-        if (!m_drawingPoints.empty() || m_floatingPaste) { reportStatus("Finish drawing or placing geometry before calibrating the image."); return; }
-        finishPendingEdit();
-        m_referenceCalibrating = true; m_referenceCalibrationStart.reset();
-        if (m_referenceImage && !m_referenceImage->visible) {
-            Edit edit(this, "Show reference image"); m_referenceImage->visible = true; referenceImageUpdated();
+        if (!m_drawingPoints.empty() || m_floatingPaste) {
+            reportStatus("Finish drawing or placing geometry before calibrating the image.");
+            return;
         }
-        setFocus(); reportStatus("Calibration: click two points on the image, then enter their distance in map units. Escape cancels.");
+        finishPendingEdit();
+        m_referenceCalibrating = true;
+        m_referenceCalibrationStart.reset();
+        if (m_referenceImage && !m_referenceImage->visible) {
+            Edit edit(this, "Show reference image");
+            m_referenceImage->visible = true;
+            referenceImageUpdated();
+        }
+        setFocus();
+        reportStatus(
+            "Calibration: click two points on the image, then enter their distance in map units. Escape cancels.");
     });
     m_refreshReferenceControls();
     dialog->show();
@@ -4795,112 +5609,162 @@ void MapEditor::showReferenceImageControls()
 
 void MapEditor::paintReferenceHandles(QPainter *painter)
 {
-    if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) return;
+    if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) {
+        return;
+    }
     painter->save();
-    painter->setPen(cosmeticPen(QColor(255,210,80), 1.5));
+    painter->setPen(cosmeticPen(QColor(255, 210, 80), 1.5));
     const auto transform = m_referenceImage->transform();
     if (!m_referenceImage->locked) {
         QPolygonF polygon;
-        for (const auto &corner : referenceCorners) polygon << transform.map(corner);
+        for (const auto &corner : referenceCorners) {
+            polygon << transform.map(corner);
+        }
         painter->drawPolygon(polygon);
         const qreal handle = 5 / std::abs(this->transform().m11());
-        painter->setBrush(QColor(255,210,80));
-        for (const auto &point : polygon) painter->drawRect(QRectF(point-QPointF(handle,handle), QSizeF(handle*2,handle*2)));
+        painter->setBrush(QColor(255, 210, 80));
+        for (const auto &point : polygon) {
+            painter->drawRect(QRectF(point - QPointF(handle, handle), QSizeF(handle * 2, handle * 2)));
+        }
     }
     if (m_referenceCalibrationStart) {
         const auto point = *m_referenceCalibrationStart;
         const qreal radius = 8 / std::abs(this->transform().m11());
-        painter->drawLine(point-QPointF(radius,0), point+QPointF(radius,0));
-        painter->drawLine(point-QPointF(0,radius), point+QPointF(0,radius));
+        painter->drawLine(point - QPointF(radius, 0), point + QPointF(radius, 0));
+        painter->drawLine(point - QPointF(0, radius), point + QPointF(0, radius));
     }
     painter->restore();
 }
 
 bool MapEditor::referenceMousePress(QMouseEvent *event)
 {
-    if (event->button() != Qt::LeftButton || m_spaceHeld || m_panning) return false;
-    if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) return false;
+    if (event->button() != Qt::LeftButton || m_spaceHeld || m_panning) {
+        return false;
+    }
+    if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) {
+        return false;
+    }
     const auto point = mapToScene(event->position().toPoint());
     if (m_referenceCalibrating) {
-        if (!QRectF(0,0,1,1).contains(m_referenceImage->transform().inverted().map(point))) {
-            reportStatus("Choose a calibration point on the image."); event->accept(); return true;
+        if (!QRectF(0, 0, 1, 1).contains(m_referenceImage->transform().inverted().map(point))) {
+            reportStatus("Choose a calibration point on the image.");
+            event->accept();
+            return true;
         }
-        if (!m_referenceCalibrationStart) { m_referenceCalibrationStart = point; viewport()->update(); }
-        else {
+        if (!m_referenceCalibrationStart) {
+            m_referenceCalibrationStart = point;
+            viewport()->update();
+        } else {
             const auto anchor = *m_referenceCalibrationStart;
             const auto distance = QLineF(anchor, point).length();
-            if (distance < 0.001) { reportStatus("Choose two distinct calibration points."); event->accept(); return true; }
-            m_referenceCalibrating = false; m_referenceCalibrationStart.reset();
+            if (distance < 0.001) {
+                reportStatus("Choose two distinct calibration points.");
+                event->accept();
+                return true;
+            }
+            m_referenceCalibrating = false;
+            m_referenceCalibrationStart.reset();
             bool ok = false;
-            const auto desired = QInputDialog::getDouble(this, "Calibrate reference image", "Distance between the points (map units)", distance, 1, maxReferenceSize, 3, &ok);
+            const auto desired =
+                QInputDialog::getDouble(this, "Calibrate reference image", "Distance between the points (map units)",
+                                        distance, 1, maxReferenceSize, 3, &ok);
             if (ok) {
-                const auto ratio = desired/distance;
+                const auto ratio = desired / distance;
                 const auto size = m_referenceImage->size * ratio;
-                const auto position = anchor + (m_referenceImage->position-anchor)*ratio;
-                if (size.width() < 1 || size.height() < 1 || size.width() > maxReferenceSize || size.height() > maxReferenceSize
-                    || std::abs(position.x()) > sceneExtent || std::abs(position.y()) > sceneExtent) reportStatus("Calibrated image would exceed the supported size or position range.");
-                else {
+                const auto position = anchor + (m_referenceImage->position - anchor) * ratio;
+                if (size.width() < 1 || size.height() < 1 || size.width() > maxReferenceSize
+                    || size.height() > maxReferenceSize || std::abs(position.x()) > sceneExtent
+                    || std::abs(position.y()) > sceneExtent) {
+                    reportStatus("Calibrated image would exceed the supported size or position range.");
+                } else {
                     Edit edit(this, "Calibrate reference image");
-                    m_referenceImage->size = size; m_referenceImage->position = position;
+                    m_referenceImage->size = size;
+                    m_referenceImage->position = position;
                     referenceImageUpdated();
                 }
             }
             viewport()->update();
         }
-        event->accept(); return true;
+        event->accept();
+        return true;
     }
-    if (m_referenceImage->locked || m_transformGesture || m_keyboardMove || m_floatingPaste || !m_drawingPoints.empty()) return false;
+    if (m_referenceImage->locked || m_transformGesture || m_keyboardMove || m_floatingPaste
+        || !m_drawingPoints.empty()) {
+        return false;
+    }
     const auto transform = m_referenceImage->transform();
     int corner = -1;
     for (int i = 0; i < 4; ++i) {
-        if (QLineF(QPointF(event->position()), QPointF(mapFromScene(transform.map(referenceCorners[i])))).length() <= 9) corner = i;
+        if (QLineF(QPointF(event->position()), QPointF(mapFromScene(transform.map(referenceCorners[i])))).length()
+            <= 9) {
+            corner = i;
+        }
     }
-    if (corner < 0 && !QRectF(0,0,1,1).contains(transform.inverted().map(point))) return false;
+    if (corner < 0 && !QRectF(0, 0, 1, 1).contains(transform.inverted().map(point))) {
+        return false;
+    }
     setFocus(Qt::MouseFocusReason);
     finishPendingEdit();
     beginEdit(corner < 0 ? "Move reference image" : "Resize reference image");
     m_referenceGesture = ReferenceGesture{*m_referenceImage, point, corner};
-    event->accept(); return true;
+    event->accept();
+    return true;
 }
 
 bool MapEditor::referenceMouseMove(QMouseEvent *event)
 {
-    if (!m_referenceGesture) return false;
+    if (!m_referenceGesture) {
+        return false;
+    }
     const auto &g = *m_referenceGesture;
     auto reference = g.before;
     const auto point = mapToScene(event->position().toPoint());
-    if (point == g.start) { event->accept(); return true; }
+    if (point == g.start) {
+        event->accept();
+        return true;
+    }
     if (g.corner < 0) {
         reference.position += point - g.start;
-        if (!event->modifiers().testFlag(Qt::AltModifier)) reference.position = m_scene->snapToGrid(reference.position);
+        if (!event->modifiers().testFlag(Qt::AltModifier)) {
+            reference.position = m_scene->snapToGrid(reference.position);
+        }
     } else {
         const auto corner = referenceCorners[g.corner];
-        const auto opposite = referenceCorners[(g.corner+2)%4];
+        const auto opposite = referenceCorners[(g.corner + 2) % 4];
         const auto anchor = g.before.transform().map(opposite);
-        QTransform rotation; rotation.rotate(g.before.rotation);
+        QTransform rotation;
+        rotation.rotate(g.before.rotation);
         const auto handlePoint = g.before.transform().map(corner) + point - g.start;
-        const auto delta = rotation.inverted().map(handlePoint-anchor);
-        qreal width = std::max(1.0, delta.x()*(corner.x()-opposite.x()));
-        qreal height = std::max(1.0, delta.y()*(corner.y()-opposite.y()));
+        const auto delta = rotation.inverted().map(handlePoint - anchor);
+        qreal width = std::max(1.0, delta.x() * (corner.x() - opposite.x()));
+        qreal height = std::max(1.0, delta.y() * (corner.y() - opposite.y()));
         if (reference.keepAspect) {
-            const auto scale = std::max(width/g.before.size.width(), height/g.before.size.height());
-            width = g.before.size.width()*scale; height = g.before.size.height()*scale;
+            const auto scale = std::max(width / g.before.size.width(), height / g.before.size.height());
+            width = g.before.size.width() * scale;
+            height = g.before.size.height() * scale;
         }
-        reference.size = {width,height};
-        reference.position = anchor - rotation.map(QPointF(opposite.x()*width, opposite.y()*height));
+        reference.size = {width, height};
+        reference.position = anchor - rotation.map(QPointF(opposite.x() * width, opposite.y() * height));
     }
     if (std::abs(reference.position.x()) <= sceneExtent && std::abs(reference.position.y()) <= sceneExtent
         && reference.size.width() <= maxReferenceSize && reference.size.height() <= maxReferenceSize) {
-        m_referenceImage = std::move(reference); referenceImageUpdated();
+        m_referenceImage = std::move(reference);
+        referenceImageUpdated();
     }
-    event->accept(); return true;
+    event->accept();
+    return true;
 }
 
 void MapEditor::finishReferenceGesture(bool cancel)
 {
-    if (!m_referenceGesture) return;
+    if (!m_referenceGesture) {
+        return;
+    }
     const auto before = m_referenceGesture->before;
     m_referenceGesture.reset();
-    if (cancel) { m_referenceImage = before; referenceImageUpdated(); }
+    if (cancel) {
+        m_referenceImage = before;
+        referenceImageUpdated();
+    }
     endEdit();
 }
