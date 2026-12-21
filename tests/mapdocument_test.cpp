@@ -153,6 +153,7 @@ private slots:
     void testRotateAndMirrorSlopedSector();
     void testMirrorConnectedSectorsAndHoles();
     void testCopyAndPasteSectors();
+    void testCopyInvalidSectorSelection();
     void testScopedEditsInOverlappingSectors();
     void testAttachSectorToPartialWall();
     void testAttachedWallsInheritClosestTexture();
@@ -163,6 +164,10 @@ private slots:
     void testDocumentEqualityAfterEdits();
     void testRemoveEachRectangleWall();
     void testPreserveGeometryIdsAcrossEdits();
+    void testRejectZeroLengthWall();
+    void testRejectSelfIntersectingSectorMove();
+    void testRejectHoleOutsideParent();
+    void testRejectOverlappingHoles();
     void testRemoveWallsAndCompactGeometry();
     void testRemoveSharedWall();
     void testCollapseMultipleEdges();
@@ -174,10 +179,13 @@ private slots:
     void testStickSpriteToHoleBoundaryAndJoinInnerSector();
     void testJoinAdjacentSectors();
     void testJoinSectorsWithHoles();
+    void testRemoveAdjacentSector();
+    void testRemoveSectorRemapsPlayerStart();
     void testDeleteInnerSectorAndEditHole();
     void testRemoveSpritesUpdatesOwners_data();
     void testRemoveSpritesUpdatesOwners();
     void testRemoveMultipleSpritesWithForwardOwner();
+    void testRemoveMultipleVerticesAtomically();
     void testRemoveVertices();
     void testRemoveSharedWallVertex();
 };
@@ -461,6 +469,25 @@ void MapDocumentTest::testCopyAndPasteSectors()
     QVERIFY2(holes.pasteSectors(fragment, {8192, 0}, error), "Paste sector containing a hole");
     QVERIFY2(holes.sectorsAt({9728, 1536}).empty(), "Pasted hole remains empty");
     checkDocumentConsistency(holes);
+}
+
+void MapDocumentTest::testCopyInvalidSectorSelection()
+{
+    auto source = createAdjacentRooms();
+    const auto original = source;
+    auto fragment = createRectangularRoom(256, 512);
+    const auto clipboard = fragment;
+
+    // Include a valid sector first to catch a partially overwritten clipboard.
+    for (const auto &ids : {std::vector<MapDocument::SectorId>{}, std::vector<MapDocument::SectorId>{0, 99}}) {
+        QString error;
+        QVERIFY(!source.copySectors(ids, fragment, error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(source == original);
+        QVERIFY(fragment == clipboard);
+        checkDocumentConsistency(source);
+        checkDocumentConsistency(fragment);
+    }
 }
 
 void MapDocumentTest::testScopedEditsInOverlappingSectors()
@@ -826,6 +853,66 @@ void MapDocumentTest::testPreserveGeometryIdsAcrossEdits()
     checkDocumentConsistency(document);
 }
 
+void MapDocumentTest::testRejectZeroLengthWall()
+{
+    const auto original = createRectangularRoom();
+    auto moved = original;
+    moved.setVertexPositions({{0, original.vertices()[1].position}});
+
+    QString error;
+    QVERIFY(!moved.validateTopologyChange(original, error));
+    QVERIFY(!error.isEmpty());
+}
+
+void MapDocumentTest::testRejectSelfIntersectingSectorMove()
+{
+    const auto original = createRectangularRoom();
+    auto moved = original;
+    // Cross the opposite wall while retaining positive signed area.
+    moved.setVertexPositions({{0, {768, 1152}}});
+
+    QString error;
+    QVERIFY(!moved.validateTopologyChange(original, error));
+    QVERIFY(!error.isEmpty());
+}
+
+void MapDocumentTest::testRejectHoleOutsideParent()
+{
+    const auto original = createNestedRooms(4096, 1024, 2048);
+    auto moved = original;
+    // Move the entire loop beyond the outer wall without intersecting it.
+    std::vector<std::pair<MapDocument::VertexId, QPointF>> positions;
+    for (const auto id : original.sectors()[1].vertices) {
+        positions.emplace_back(id, original.vertices()[id].position + QPointF(4096, 0));
+    }
+    moved.setVertexPositions(positions);
+
+    QString error;
+    QVERIFY(!moved.validateTopologyChange(original, error));
+    QVERIFY(!error.isEmpty());
+}
+
+void MapDocumentTest::testRejectOverlappingHoles()
+{
+    auto original = createNestedRooms(4096, 512, 2048);
+    QVERIFY(original.addPolyline({{2560, 768}, {3072, 768}, {3072, 1280}, {2560, 1280}}, true));
+    QCOMPARE(original.sectors().size(), 3u);
+    QCOMPARE(original.sectors()[0].loopStarts.size(), 3u);
+    checkDocumentConsistency(original);
+
+    // Fully contain the smaller hole in the larger one so no edges cross.
+    auto moved = original;
+    std::vector<std::pair<MapDocument::VertexId, QPointF>> positions;
+    for (const auto id : original.sectors()[2].vertices) {
+        positions.emplace_back(id, original.vertices()[id].position - QPointF(1792, 0));
+    }
+    moved.setVertexPositions(positions);
+
+    QString error;
+    QVERIFY(!moved.validateTopologyChange(original, error));
+    QVERIFY(!error.isEmpty());
+}
+
 void MapDocumentTest::testRemoveWallsAndCompactGeometry()
 {
     auto deletion = createSeparatedRooms();
@@ -1095,6 +1182,42 @@ void MapDocumentTest::testJoinSectorsWithHoles()
     checkDocumentConsistency(ringJoin);
 }
 
+void MapDocumentTest::testRemoveAdjacentSector()
+{
+    auto document = createAdjacentRooms();
+    QVERIFY(document.walls()[1].isTwoSided());
+
+    QString error;
+    QVERIFY2(document.removeSectors({1}, error), qPrintable(error));
+    checkDocumentConsistency(document);
+    QCOMPARE(document.sectors().size(), 1u);
+    QCOMPARE(document.walls().size(), 4u);
+    QCOMPARE(document.vertices().size(), 4u);
+    const auto &boundary = document.walls()[1];
+    QVERIFY(!boundary.isTwoSided());
+    QCOMPARE(document.vertices()[boundary.start].position, QPointF(1024, 0));
+    QCOMPARE(document.vertices()[boundary.end].position, QPointF(1024, 1024));
+    QVERIFY(occupied(document, {512, 512}));
+    QVERIFY(!occupied(document, {1536, 512}));
+}
+
+void MapDocumentTest::testRemoveSectorRemapsPlayerStart()
+{
+    auto document = createAdjacentRooms();
+    document.setPlayerStartPosition({1536, 512});
+    document.setPlayerStartSector(1);
+
+    QString error;
+    QVERIFY2(document.removeSectors({0}, error), qPrintable(error));
+    checkDocumentConsistency(document);
+    QCOMPARE(document.playerStart().sectorId, 0);
+    QCOMPARE(document.playerStart().position, QPointF(1536, 512));
+
+    QVERIFY2(document.removeSectors({0}, error), qPrintable(error));
+    checkDocumentConsistency(document);
+    QVERIFY(!document.playerStart().sectorId);
+}
+
 void MapDocumentTest::testDeleteInnerSectorAndEditHole()
 {
     QString error;
@@ -1220,6 +1343,25 @@ void MapDocumentTest::testRemoveMultipleSpritesWithForwardOwner()
     QCOMPARE(document.sprites()[0].owner, 1);
     QCOMPARE(document.sprites()[1].position, QPointF(512, 512));
     QCOMPARE(document.sprites()[1].owner, -1);
+    checkDocumentConsistency(document);
+}
+
+void MapDocumentTest::testRemoveMultipleVerticesAtomically()
+{
+    auto document = createRectangularRoom();
+    const auto original = document;
+    QString error;
+
+    // Either corner can be removed alone, but removing both would leave only two edges.
+    for (MapDocument::VertexId id : {0, 1}) {
+        auto single = original;
+        QVERIFY2(single.removeVertices({id}, error), qPrintable(error));
+        checkDocumentConsistency(single);
+    }
+
+    QVERIFY(!document.removeVertices({0, 1}, error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(document == original);
     checkDocumentConsistency(document);
 }
 
