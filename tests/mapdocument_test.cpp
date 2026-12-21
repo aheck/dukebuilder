@@ -146,10 +146,15 @@ class MapDocumentTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void testPasteEmptyFragment();
     void testPasteSectorConnections();
     void testSpriteSlopeEncoding();
     void testSlopedSpriteAlignmentAndTransforms();
     void testSpriteAlignmentAfterMovingBetweenSectors();
+    void testTransformInvalidSelection_data();
+    void testTransformInvalidSelection();
+    void testTransformNonFiniteParameters_data();
+    void testTransformNonFiniteParameters();
     void testRotateAndMirrorSlopedSector();
     void testMirrorConnectedSectorsAndHoles();
     void testCopyAndPasteSectors();
@@ -158,12 +163,16 @@ private slots:
     void testAttachSectorToPartialWall();
     void testAttachedWallsInheritClosestTexture();
     void testAttachedSectorsInheritHeights();
+    void testRejectInvalidWallSplit_data();
+    void testRejectInvalidWallSplit();
+    void testSplitWallRepeatedly();
     void testSplitSharedWall();
     void testSplitDiagonalWall();
     void testNestedSectorBoundaries();
     void testDocumentEqualityAfterEdits();
     void testRemoveEachRectangleWall();
     void testPreserveGeometryIdsAcrossEdits();
+    void testReverseSectorWinding();
     void testRejectZeroLengthWall();
     void testRejectSelfIntersectingSectorMove();
     void testRejectHoleOutsideParent();
@@ -177,18 +186,32 @@ private slots:
     void testWallTextureDensityDuringDrag();
     void testStickSpriteToWall();
     void testStickSpriteToHoleBoundaryAndJoinInnerSector();
+    void testJoinDuplicateSelection();
     void testJoinAdjacentSectors();
     void testJoinSectorsWithHoles();
+    void testRemoveMultipleSectors();
     void testRemoveAdjacentSector();
     void testRemoveSectorRemapsPlayerStart();
     void testDeleteInnerSectorAndEditHole();
     void testRemoveSpritesUpdatesOwners_data();
     void testRemoveSpritesUpdatesOwners();
+    void testRemoveSpritesDuplicateIds();
     void testRemoveMultipleSpritesWithForwardOwner();
     void testRemoveMultipleVerticesAtomically();
     void testRemoveVertices();
     void testRemoveSharedWallVertex();
 };
+
+void MapDocumentTest::testPasteEmptyFragment()
+{
+    auto document = createRectangularRoom();
+    const auto original = document;
+    QString error;
+    QVERIFY(!document.pasteSectors(MapDocument{}, {1024, 0}, error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(document == original);
+    checkDocumentConsistency(document);
+}
 
 void MapDocumentTest::testPasteSectorConnections()
 {
@@ -332,6 +355,61 @@ void MapDocumentTest::testSpriteAlignmentAfterMovingBetweenSectors()
     const auto outside = doc;
     QVERIFY2(!doc.alignSpriteToSurface(id, false, error) && doc == outside,
              "A previous sector cannot supply a ceiling outside all rooms");
+}
+
+void MapDocumentTest::testTransformInvalidSelection_data()
+{
+    QTest::addColumn<MapDocument::TransformSelection>("selection");
+
+    // Keep a valid sector selected so the transform would otherwise change the document.
+    MapDocument::TransformSelection selection;
+    selection.sectors = {0, 99};
+    QTest::newRow("invalid sector") << selection;
+    selection.sectors = {0};
+    selection.vertices = {99};
+    QTest::newRow("invalid vertex") << selection;
+    selection.vertices.clear();
+    selection.sprites = {99};
+    QTest::newRow("invalid sprite") << selection;
+}
+
+void MapDocumentTest::testTransformInvalidSelection()
+{
+    QFETCH(MapDocument::TransformSelection, selection);
+    auto document = createRectangularRoom();
+    const auto original = document;
+    QString error;
+    QVERIFY(!document.transformSelection(selection, {}, 90, false, error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(document == original);
+    checkDocumentConsistency(document);
+}
+
+void MapDocumentTest::testTransformNonFiniteParameters_data()
+{
+    QTest::addColumn<QPointF>("pivot");
+    QTest::addColumn<qreal>("angle");
+    const auto nan = std::numeric_limits<qreal>::quiet_NaN();
+    const auto infinity = std::numeric_limits<qreal>::infinity();
+    QTest::newRow("NaN pivot X") << QPointF(nan, 0) << qreal(90);
+    QTest::newRow("infinite pivot Y") << QPointF(0, -infinity) << qreal(90);
+    QTest::newRow("NaN angle") << QPointF() << nan;
+    QTest::newRow("infinite angle") << QPointF() << infinity;
+}
+
+void MapDocumentTest::testTransformNonFiniteParameters()
+{
+    QFETCH(QPointF, pivot);
+    QFETCH(qreal, angle);
+    auto document = createRectangularRoom();
+    const auto original = document;
+    MapDocument::TransformSelection selection;
+    selection.sectors = {0};
+    QString error;
+    QVERIFY(!document.transformSelection(selection, pivot, angle, false, error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(document == original);
+    checkDocumentConsistency(document);
 }
 
 void MapDocumentTest::testRotateAndMirrorSlopedSector()
@@ -670,6 +748,54 @@ void MapDocumentTest::testAttachedSectorsInheritHeights()
     checkDocumentConsistency(attached);
 }
 
+void MapDocumentTest::testRejectInvalidWallSplit_data()
+{
+    QTest::addColumn<QPointF>("position");
+    QTest::newRow("before start") << QPointF(-128, 0);
+    QTest::newRow("beyond end") << QPointF(1152, 0);
+    QTest::newRow("NaN X") << QPointF(std::numeric_limits<qreal>::quiet_NaN(), 0);
+    QTest::newRow("infinite Y") << QPointF(512, std::numeric_limits<qreal>::infinity());
+}
+
+void MapDocumentTest::testRejectInvalidWallSplit()
+{
+    QFETCH(QPointF, position);
+    auto document = createRectangularRoom();
+    const auto original = document;
+    QVERIFY(!document.splitWall(0, position));
+    QVERIFY(document == original);
+    checkDocumentConsistency(document);
+}
+
+void MapDocumentTest::testSplitWallRepeatedly()
+{
+    auto document = createRectangularRoom();
+    auto side = document.walls()[0].forwardSide;
+    side.texture = 42;
+    side.xrepeat = 32;
+    side.xpanning = 80;
+    document.setWallSide(0, false, side);
+
+    // Each split shortens the original wall, leaving four equal segments in traversal order.
+    for (int x : {768, 512, 256}) {
+        QVERIFY(document.splitWall(0, {qreal(x), 0}).has_value());
+        checkDocumentConsistency(document);
+    }
+
+    QCOMPARE(document.vertices().size(), 7u);
+    QCOMPARE(document.walls().size(), 7u);
+    const auto &sector = document.sectors().front();
+    QCOMPARE(sector.walls.size(), 7u);
+    for (int i = 0; i < 4; ++i) {
+        const auto &wall = document.walls()[sector.walls[i]];
+        QCOMPARE(document.vertices()[wall.start].position, QPointF(i * 256, 0));
+        QCOMPARE(document.vertices()[wall.end].position, QPointF((i + 1) * 256, 0));
+        QCOMPARE(wall.forwardSide.texture, side.texture);
+        QCOMPARE(wall.forwardSide.xrepeat, 8);
+        QCOMPARE(wall.forwardSide.xpanning, (side.xpanning + i * 64) % 256);
+    }
+}
+
 void MapDocumentTest::testSplitSharedWall()
 {
     auto split = createNestedRooms(1024, 256, 768);
@@ -851,6 +977,18 @@ void MapDocumentTest::testPreserveGeometryIdsAcrossEdits()
              "Reject collapsing a sector before committing the edit");
     document = beforeCollapse;
     checkDocumentConsistency(document);
+}
+
+void MapDocumentTest::testReverseSectorWinding()
+{
+    const auto original = createRectangularRoom();
+    auto reversed = original;
+    // Swap opposite corners to reverse the loop without crossing or collapsing any edges.
+    reversed.setVertexPositions({{1, original.vertices()[3].position}, {3, original.vertices()[1].position}});
+    checkDocumentConsistency(reversed);
+    QString error;
+    QVERIFY(!reversed.validateTopologyChange(original, error));
+    QVERIFY(!error.isEmpty());
 }
 
 void MapDocumentTest::testRejectZeroLengthWall()
@@ -1127,6 +1265,17 @@ void MapDocumentTest::testStickSpriteToHoleBoundaryAndJoinInnerSector()
     checkDocumentConsistency(holes);
 }
 
+void MapDocumentTest::testJoinDuplicateSelection()
+{
+    auto document = createAdjacentRooms();
+    const auto original = document;
+    QString error;
+    QVERIFY(!document.joinSectors({1, 1}, error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(document == original);
+    checkDocumentConsistency(document);
+}
+
 void MapDocumentTest::testJoinAdjacentSectors()
 {
     QString error;
@@ -1180,6 +1329,34 @@ void MapDocumentTest::testJoinSectorsWithHoles()
                  && ringJoin.sectors()[0].loopStarts.size() == 2,
              "Join retains unselected hole");
     checkDocumentConsistency(ringJoin);
+}
+
+void MapDocumentTest::testRemoveMultipleSectors()
+{
+    auto document = createAdjacentRooms();
+    QVERIFY(document.addPolyline({{2048, 0}, {3072, 0}, {3072, 1024}, {2048, 1024}}, true));
+    document.setSectorLotag(1, 42);
+    document.addSprite({512, 512});
+    document.addSprite({1536, 512});
+    document.addSprite({2560, 512});
+    document.setPlayerStartPosition({1280, 256});
+    document.setPlayerStartSector(1);
+
+    // Remove both neighbors. The middle room loses two portals and becomes sector zero.
+    QString error;
+    QVERIFY2(document.removeSectors({2, 0}, error), qPrintable(error));
+    checkDocumentConsistency(document);
+    QCOMPARE(document.sectors().size(), 1u);
+    QCOMPARE(document.sectors()[0].lotag, 42);
+    QCOMPARE(document.vertices().size(), 4u);
+    QCOMPARE(document.walls().size(), 4u);
+    QVERIFY(occupied(document, {1536, 512}));
+    QVERIFY(!occupied(document, {512, 512}));
+    QVERIFY(!occupied(document, {2560, 512}));
+    QCOMPARE(document.sprites().size(), 1u);
+    QCOMPARE(document.sprites()[0].position, QPointF(1536, 512));
+    QCOMPARE(document.sprites()[0].sectorId, 0);
+    QCOMPARE(document.playerStart().sectorId, 0);
 }
 
 void MapDocumentTest::testRemoveAdjacentSector()
@@ -1322,6 +1499,21 @@ void MapDocumentTest::testRemoveSpritesUpdatesOwners()
     QCOMPARE(document.sprites().size(), 2u);
     QCOMPARE(document.sprites()[1].position, child.position);
     QCOMPARE(document.sprites()[1].owner, expectedOwner);
+    checkDocumentConsistency(document);
+}
+
+void MapDocumentTest::testRemoveSpritesDuplicateIds()
+{
+    auto document = createRectangularRoom();
+    document.addSprite({128, 128});
+    document.addSprite({256, 256});
+    document.addSprite({384, 384});
+    auto expected = document;
+    expected.removeSprites({1});
+
+    document.removeSprites({1, 99, 1});
+    QCOMPARE(document.sprites().size(), 2u);
+    QVERIFY(document == expected);
     checkDocumentConsistency(document);
 }
 
