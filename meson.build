@@ -184,20 +184,22 @@ propertiespanel_test = executable('propertiespanel-test',
   dependencies: grp_test_dependencies)
 test('propertiespanel', propertiespanel_test, env: gui_test_environment)
 
+mapeditor_drawing_moc = qt6_module.compile_moc(sources: 'tests/mapeditor_drawing_test.cpp')
 mapeditor_drawing_test = executable('mapeditor-drawing-test',
   ['tests/mapeditor_drawing_test.cpp', 'src/mapeditor.cpp', 'src/mapdocument.cpp',
-   'src/mapsave.cpp', 'src/mapload.cpp'],
+   'src/mapsave.cpp', 'src/mapload.cpp', mapeditor_drawing_moc],
   include_directories: [include_directories('src'), libduke_inc],
   cpp_args: grp_test_args,
-  dependencies: grp_test_dependencies)
+  dependencies: grp_test_dependencies + [qt_test])
 test('mapeditor-drawing', mapeditor_drawing_test, env: gui_test_environment)
 
+mapeditor_trorlayers_moc = qt6_module.compile_moc(sources: 'tests/mapeditor_trorlayers_test.cpp')
 mapeditor_trorlayers_test = executable('mapeditor-trorlayers-test',
   ['tests/mapeditor_trorlayers_test.cpp', 'src/mapeditor.cpp', 'src/mapdocument.cpp',
-   'src/mapsave.cpp', 'src/mapload.cpp'],
+   'src/mapsave.cpp', 'src/mapload.cpp', mapeditor_trorlayers_moc],
   include_directories: [include_directories('src'), libduke_inc],
   cpp_args: grp_test_args,
-  dependencies: grp_test_dependencies)
+  dependencies: grp_test_dependencies + [qt_test])
 test('mapeditor-trorlayers', mapeditor_trorlayers_test, env: gui_test_environment)
 
 

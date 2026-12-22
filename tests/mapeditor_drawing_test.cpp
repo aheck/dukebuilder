@@ -27,21 +27,16 @@
 #include <QAbstractButton>
 #include <QtPlugin>
 #include <algorithm>
-#include <cstdlib>
-#include <iostream>
+
+// A failed assertion in a helper must stop the current test, including helpers that return a value.
+#define QTEST_THROW_ON_FAIL
+#include <QtTest/QTest>
 
 #ifdef DUKE_BUILDER_STATIC_MINIMAL_PLUGIN
 Q_IMPORT_PLUGIN(QMinimalIntegrationPlugin)
 #endif
 
 namespace {
-void require(bool value, const char *message)
-{
-    if (!value) {
-        std::cerr << message << '\n';
-        std::exit(EXIT_FAILURE);
-    }
-}
 
 void prepareEditor(MapEditor &editor)
 {
@@ -53,7 +48,7 @@ void prepareEditor(MapEditor &editor)
 MapDocument createSourceRoom()
 {
     MapDocument source;
-    require(source.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create source room");
+    QVERIFY2(source.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create source room");
     source.setPlayerStartPosition({512, 512});
     source.setSectorFloorZ(0, -2048);
     source.setSectorCeilingZ(0, -16384);
@@ -107,8 +102,38 @@ void key(MapEditor &editor, int code)
     QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
     QApplication::sendEvent(&editor, &event);
 }
+}
 
-void testShapeDrawingAndAdjacentRectangles()
+class MapEditorDrawingTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        // Install the minimal platform filter after Qt Test sets up its message handler.
+        configureGuiTestPlatform();
+    }
+
+    void testShapeDrawingAndAdjacentRectangles();
+    void testGeometryModesAndPasteConnections();
+    void testSceneIndexAndZoom();
+    void testSpriteThumbnailCache();
+    void testVertexRendering();
+    void testPanningAndFreeformWallAttachment();
+    void testCopyAndPasteSprites();
+    void testSpritePlacementOnRaisedAndSlopedFloors();
+    void testEditOverlappingSectors();
+    void testEditLinkedTrorLayers();
+    void testAxisConstraints();
+    void testSelectionAndFloatingPasteTransforms();
+    void testKeyboardMovement();
+    void testMoveSelectedVertices();
+    void testSpriteInsertionAndEditing();
+    void testFloatingSectorPaste();
+    void testReferenceImageEditingAndPersistence();
+};
+
+void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -122,27 +147,30 @@ void testShapeDrawingAndAdjacentRectangles()
         editor.setDrawTool(tool);
         editor.setShapeSides(tool == MapEditor::DrawTool::Circle ? 16 : 5);
         click(editor, {0, 0});
-        require(editor.document().sectors().empty() && !editor.drawingPoints().empty(),
-                "Shape anchor only starts a preview");
-        require(!editor.canAutosave(), "Do not recover a shape anchor as a freeform drawing");
+        QVERIFY2(editor.document().sectors().empty() && !editor.drawingPoints().empty(),
+                 "Shape anchor only starts a preview");
+        QVERIFY2(!editor.canAutosave(), "Do not recover a shape anchor as a freeform drawing");
         click(editor, {0, 0});
-        require(editor.document().sectors().empty() && !editor.drawingPoints().empty(),
-                "Degenerate shape remains adjustable");
+        QVERIFY2(editor.document().sectors().empty() && !editor.drawingPoints().empty(),
+                 "Degenerate shape remains adjustable");
         click(editor, {1024, 1024});
-        require(editor.document().sectors().size() == 1 && editor.drawingPoints().empty(),
-                "Second shape click creates a sector");
+        QVERIFY2(editor.document().sectors().size() == 1 && editor.drawingPoints().empty(),
+                 "Second shape click creates a sector");
         const auto count = tool == MapEditor::DrawTool::Rectangle ? 4u : tool == MapEditor::DrawTool::Circle ? 16u : 5u;
-        require(editor.document().walls().size() == count, "Shape has requested wall count");
-        require(editor.undoStack()->count() == 1, "Shape creates one undo entry");
+        // Shape has requested wall count
+        QCOMPARE(editor.document().walls().size(), count);
+        // Shape creates one undo entry
+        QCOMPARE(editor.undoStack()->count(), 1);
         editor.undo();
-        require(editor.document().sectors().empty(), "Undo removes the complete shape");
+        QVERIFY2(editor.document().sectors().empty(), "Undo removes the complete shape");
         editor.redo();
-        require(editor.document().walls().size() == count, "Redo restores the complete shape");
+        // Redo restores the complete shape
+        QCOMPARE(editor.document().walls().size(), count);
         click(editor, {-2048, -2048});
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(&editor, &escape);
-        require(editor.drawingPoints().empty() && editor.document().walls().size() == count,
-                "Escape cancels only the shape preview");
+        QVERIFY2(editor.drawingPoints().empty() && editor.document().walls().size() == count,
+                 "Escape cancels only the shape preview");
     }
     editor.newMap();
     editor.setDrawTool(MapEditor::DrawTool::Freeform);
@@ -152,38 +180,41 @@ void testShapeDrawingAndAdjacentRectangles()
     gridScene->setGridAngle(0.4);
     click(editor, {0, 0});
     click(editor, gridScene->fromGrid({1024, 512}), Qt::ShiftModifier);
-    require(editor.document().walls().size() == 4, "Rotated square is created");
+    // Rotated square is created
+    QCOMPARE(editor.document().walls().size(), 4);
     const auto &square = editor.document().vertices();
     const auto edgeA = square[1].position - square[0].position;
     const auto edgeB = square[2].position - square[1].position;
-    require(std::abs(QPointF::dotProduct(edgeA, edgeB)) < 0.01
-                && std::abs(QLineF({}, edgeA).length() - QLineF({}, edgeB).length()) < 0.01,
-            "Shift rectangle keeps equal perpendicular sides on rotated grid");
+    QVERIFY2(std::abs(QPointF::dotProduct(edgeA, edgeB)) < 0.01
+                 && std::abs(QLineF({}, edgeA).length() - QLineF({}, edgeB).length()) < 0.01,
+             "Shift rectangle keeps equal perpendicular sides on rotated grid");
     gridScene->setGridAngle(0);
     editor.newMap();
     click(editor, {0, 0});
     click(editor, {1024, 1024});
     click(editor, {1024, 0});
     click(editor, {2048, 1024});
-    require(editor.document().sectors().size() == 2, "Rectangle attaches to neighboring sector");
-    require(std::count_if(editor.document().walls().begin(), editor.document().walls().end(),
-                          [](const auto &wall) {
-                              return wall.forwardSector && wall.reverseSector;
-                          })
-                == 1,
-            "Adjacent rectangles share a portal wall");
+    // Rectangle attaches to neighboring sector
+    QCOMPARE(editor.document().sectors().size(), 2);
+    QVERIFY2(std::count_if(editor.document().walls().begin(), editor.document().walls().end(),
+                           [](const auto &wall) {
+                               return wall.forwardSector && wall.reverseSector;
+                           })
+                 == 1,
+             "Adjacent rectangles share a portal wall");
     editor.newMap();
     editor.setDrawTool(MapEditor::DrawTool::Freeform);
 }
 
-void testGeometryModesAndPasteConnections()
+void MapEditorDrawingTest::testGeometryModesAndPasteConnections()
 {
     const auto source = createSourceRoom();
 
     MapEditor modes;
     modes.resize(1000, 800);
     modes.show();
-    require(modes.geometryMode() == MapEditor::GeometryMode::Connect, "Connect is the default");
+    // Connect is the default
+    QCOMPARE(modes.geometryMode(), MapEditor::GeometryMode::Connect);
     const auto clickMode = [&](QPointF point) {
         const auto local = modes.mapFromScene(point);
         const auto global = modes.viewport()->mapToGlobal(local);
@@ -211,30 +242,30 @@ void testGeometryModesAndPasteConnections()
             clickMode({512, 512});
             clickMode({768, 768});
         }
-        require(modes.document().sectors().size() == 2 && modes.document().sectors()[0] == source.sectors()[0],
-                "Every drawing tool leaves existing sectors intact in Independent mode");
-        require(modes.document().vertices().size() > source.vertices().size(),
-                "Independent drawing creates fresh vertices");
+        QVERIFY2(modes.document().sectors().size() == 2 && modes.document().sectors()[0] == source.sectors()[0],
+                 "Every drawing tool leaves existing sectors intact in Independent mode");
+        QVERIFY2(modes.document().vertices().size() > source.vertices().size(),
+                 "Independent drawing creates fresh vertices");
         modes.undo();
-        require(modes.document() == source, "Independent drawing is one undo step");
+        QVERIFY2(modes.document() == source, "Independent drawing is one undo step");
     }
     modes.setDrawTool(MapEditor::DrawTool::Rectangle);
     modes.setGeometryMode(MapEditor::GeometryMode::Connect);
     clickMode({1024, 0});
     clickMode({2048, 1024});
-    require(std::count_if(modes.document().walls().begin(), modes.document().walls().end(),
-                          [](const auto &w) {
-                              return w.isTwoSided();
-                          })
-                == 1,
-            "Connect drawing joins the existing room");
+    QVERIFY2(std::count_if(modes.document().walls().begin(), modes.document().walls().end(),
+                           [](const auto &w) {
+                               return w.isTwoSided();
+                           })
+                 == 1,
+             "Connect drawing joins the existing room");
 
     auto stacked = source;
     QString error;
-    require(stacked.pasteSectors(source, {}, error), "Height overlap fixture");
+    QVERIFY2(stacked.pasteSectors(source, {}, error), "Height overlap fixture");
     stacked.setSectorCeilingZ(1, -32768);
     stacked.setSectorFloorZ(1, -24576);
-    require(stacked.pasteSectors(source, {}, error), "Same-height overlap fixture");
+    QVERIFY2(stacked.pasteSectors(source, {}, error), "Same-height overlap fixture");
     modes.recoverDocument(stacked, {});
     modes.setMode(MapEditor::Mode::Sectors);
     const auto sectorItem = [&](int id) -> QGraphicsItem * {
@@ -243,28 +274,29 @@ void testGeometryModesAndPasteConnections()
                 return item;
             }
         }
-        return nullptr;
+        QFAIL("Sector item missing");
     };
     sectorItem(0)->setSelected(true);
     modes.focusSelectedHeightRange();
-    require(sectorItem(1)->isVisible() && !sectorItem(1)->isEnabled() && sectorItem(1)->opacity() < 1,
-            "Height focus dims and disables other heights");
-    require(sectorItem(0)->isEnabled() && sectorItem(2)->isEnabled(),
-            "Height focus keeps same-height overlaps editable");
+    QVERIFY2(sectorItem(1)->isVisible() && !sectorItem(1)->isEnabled() && sectorItem(1)->opacity() < 1,
+             "Height focus dims and disables other heights");
+    QVERIFY2(sectorItem(0)->isEnabled() && sectorItem(2)->isEnabled(),
+             "Height focus keeps same-height overlaps editable");
     sectorItem(2)->setSelected(true);
     modes.hideSelectedSectors();
-    require(!sectorItem(2)->isVisible() && !modes.editingScope()->count(2),
-            "Explicitly hidden sectors disappear and leave editing scope");
+    QVERIFY2(!sectorItem(2)->isVisible() && !modes.editingScope()->count(2),
+             "Explicitly hidden sectors disappear and leave editing scope");
     modes.showHiddenSectors();
-    require(sectorItem(2)->isVisible() && sectorItem(2)->isEnabled() && !sectorItem(1)->isEnabled(),
-            "Show hidden restores sectors without clearing height focus");
+    QVERIFY2(sectorItem(2)->isVisible() && sectorItem(2)->isEnabled() && !sectorItem(1)->isEnabled(),
+             "Show hidden restores sectors without clearing height focus");
     modes.toggleSectorIsolation();
-    require(!modes.editingScope(), "Isolation toggle restores the previous view");
-    require(modes.document() == stacked && modes.undoStack()->count() == 0, "Visibility controls never edit map data");
+    QVERIFY2(!modes.editingScope(), "Isolation toggle restores the previous view");
+    QVERIFY2(modes.document() == stacked && modes.undoStack()->count() == 0, "Visibility controls never edit map data");
 
     // The overlap dialog previews a candidate without changing selection,
     // and can hide precisely that sector even at identical heights.
     bool previewed = false;
+    bool actionAvailable = false;
     QTimer chooserTimer;
     QObject::connect(&chooserTimer, &QTimer::timeout, [&] {
         auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
@@ -283,7 +315,11 @@ void testGeometryModesAndPasteConnections()
             }
         }
         auto *action = dialog->findChild<QComboBox *>("OverlapAction");
-        require(action, "Overlap chooser offers sector actions");
+        if (!action) {
+            dialog->reject();
+            return;
+        }
+        actionAvailable = true;
         action->setCurrentIndex(1);
         dialog->accept();
     });
@@ -292,9 +328,10 @@ void testGeometryModesAndPasteConnections()
     chooserTimer.start(1);
     clickMode({512, 512});
     chooserTimer.stop();
-    require(previewed && !sectorItem(2)->isVisible() && sectorItem(0)->isVisible(),
-            "Overlap chooser previews and hides only the chosen sector");
-    require(modes.document() == stacked, "Overlap preview and hide leave geometry unchanged");
+    QVERIFY2(actionAvailable, "Overlap chooser offers sector actions");
+    QVERIFY2(previewed && !sectorItem(2)->isVisible() && sectorItem(0)->isVisible(),
+             "Overlap chooser previews and hides only the chosen sector");
+    QVERIFY2(modes.document() == stacked, "Overlap preview and hide leave geometry unchanged");
     modes.showHiddenSectors();
 
     for (bool independent : {true, false}) {
@@ -307,23 +344,23 @@ void testGeometryModesAndPasteConnections()
         QApplication::processEvents();
         QCursor::setPos(modes.viewport()->mapToGlobal(modes.mapFromScene({1024, 0})));
         modes.pasteCopiedSectors();
-        require(modes.hasFloatingPaste(), "Paste preview is pending");
+        QVERIFY2(modes.hasFloatingPaste(), "Paste preview is pending");
         modes.setGeometryMode(independent ? MapEditor::GeometryMode::Independent : MapEditor::GeometryMode::Connect);
-        require(modes.hasFloatingPaste(), "Connection choice can change during paste preview");
+        QVERIFY2(modes.hasFloatingPaste(), "Connection choice can change during paste preview");
         modes.setMode(MapEditor::Mode::Draw);
-        require(!modes.hasFloatingPaste()
-                    && std::count_if(modes.document().walls().begin(), modes.document().walls().end(),
-                                     [](const auto &w) {
-                                         return w.isTwoSided();
-                                     })
-                           == (independent ? 0 : 1),
-                "Paste honors the connection choice at placement");
+        QVERIFY2(!modes.hasFloatingPaste()
+                     && std::count_if(modes.document().walls().begin(), modes.document().walls().end(),
+                                      [](const auto &w) {
+                                          return w.isTwoSided();
+                                      })
+                            == (independent ? 0 : 1),
+                 "Paste honors the connection choice at placement");
         modes.undo();
-        require(modes.document() == source, "Connected and independent paste both undo atomically");
+        QVERIFY2(modes.document() == source, "Connected and independent paste both undo atomically");
     }
 }
 
-void testSceneIndexAndZoom()
+void MapEditorDrawingTest::testSceneIndexAndZoom()
 {
     const auto source = createSourceRoom();
 
@@ -336,26 +373,26 @@ void testSceneIndexAndZoom()
     QApplication::processEvents();
     std::vector<std::pair<QGraphicsItem *, QSizeF>> fixedSizes;
     for (auto *item : indexed.scene()->items()) {
-        require(!item->flags().testFlag(QGraphicsItem::ItemIgnoresTransformations),
-                "Map items participate in the scene spatial index");
+        QVERIFY2(!item->flags().testFlag(QGraphicsItem::ItemIgnoresTransformations),
+                 "Map items participate in the scene spatial index");
         if (item->scale() != 1.0) {
             fixedSizes.push_back(
                 {item, item->deviceTransform(indexed.viewportTransform()).mapRect(item->boundingRect()).size()});
         }
     }
-    require(fixedSizes.size() == fixture.walls().size() + fixture.vertices().size() + 2,
-            "Wall markers, vertices, sprite and player start compensate for zoom");
+    // Wall markers, vertices, sprite and player start compensate for zoom
+    QCOMPARE(fixedSizes.size(), fixture.walls().size() + fixture.vertices().size() + 2);
     const auto checkSizesAndPicking = [&] {
         QApplication::processEvents();
         for (const auto &[item, size] : fixedSizes) {
             const auto actual = item->deviceTransform(indexed.viewportTransform()).mapRect(item->boundingRect()).size();
-            require(std::abs(actual.width() - size.width()) < 0.001
-                        && std::abs(actual.height() - size.height()) < 0.001,
-                    "Screen-sized item bounds stay constant across zoom changes");
+            QVERIFY2(std::abs(actual.width() - size.width()) < 0.001
+                         && std::abs(actual.height() - size.height()) < 0.001,
+                     "Screen-sized item bounds stay constant across zoom changes");
             if (item->isVisible()) {
                 const auto hits = indexed.scene()->items(item->sceneBoundingRect(), Qt::IntersectsItemBoundingRect,
                                                          Qt::DescendingOrder, indexed.viewportTransform());
-                require(hits.contains(item), "Spatial index finds resized screen-sized items");
+                QVERIFY2(hits.contains(item), "Spatial index finds resized screen-sized items");
             }
         }
     };
@@ -372,13 +409,13 @@ void testSceneIndexAndZoom()
     indexed.recoverDocument(fixture, {});
     for (auto *item : indexed.scene()->items()) {
         if (item->scale() != 1.0) {
-            require(std::abs(item->scale() * indexed.transform().m11() - 1.0) < 0.00001,
-                    "Rebuilt items inherit the current inverse zoom");
+            QVERIFY2(std::abs(item->scale() * indexed.transform().m11() - 1.0) < 0.00001,
+                     "Rebuilt items inherit the current inverse zoom");
         }
     }
 }
 
-void testSpriteThumbnailCache()
+void MapEditorDrawingTest::testSpriteThumbnailCache()
 {
     const auto source = createSourceRoom();
 
@@ -407,7 +444,7 @@ void testSpriteThumbnailCache()
         QPainter painter(&image);
         painter.translate(50, 50);
         QStyleOptionGraphicsItem option;
-        require(spriteItem(), "Sprite preview item exists");
+        QVERIFY2(spriteItem(), "Sprite preview item exists");
         spriteItem()->paint(&painter, &option, nullptr);
         painter.end();
         return image;
@@ -416,32 +453,35 @@ void testSpriteThumbnailCache()
         thumbnails.setMode(MapEditor::Mode::Draw);
         const auto inactive = render(dpr);
         const auto gray = inactive.pixelColor(50 * dpr, 50 * dpr);
-        require(gray.red() == gray.green() && gray.green() == gray.blue(),
-                "Inactive cached sprite preview is grayscale");
+        QVERIFY2(gray.red() == gray.green() && gray.green() == gray.blue(),
+                 "Inactive cached sprite preview is grayscale");
         thumbnails.setMode(MapEditor::Mode::Sprites);
         const auto normal = render(dpr);
-        require(normal.pixelColor(50 * dpr, 50 * dpr) == QColor(Qt::red),
-                "Active cached sprite preview is colored at each display density");
-        require(render(dpr) == normal, "Repeated cached sprite painting is stable");
+        // Active cached sprite preview is colored at each display density
+        QCOMPARE(normal.pixelColor(50 * dpr, 50 * dpr), QColor(Qt::red));
+        // Repeated cached sprite painting is stable
+        QCOMPARE(render(dpr), normal);
         QGraphicsSceneHoverEvent enter(QEvent::GraphicsSceneHoverEnter);
         thumbnails.scene()->sendEvent(spriteItem(), &enter);
-        require(render(dpr) != normal, "Cached sprite hover appearance updates");
+        QVERIFY2(render(dpr) != normal, "Cached sprite hover appearance updates");
         QGraphicsSceneHoverEvent leave(QEvent::GraphicsSceneHoverLeave);
         thumbnails.scene()->sendEvent(spriteItem(), &leave);
         spriteItem()->setSelected(true);
-        require(render(dpr) != normal, "Cached sprite selection appearance updates");
+        QVERIFY2(render(dpr) != normal, "Cached sprite selection appearance updates");
         spriteItem()->setSelected(false);
-        require(render(dpr) == normal, "Leaving hover and selection restores cached appearance");
+        // Leaving hover and selection restores cached appearance
+        QCOMPARE(render(dpr), normal);
     }
     spriteItem()->setSelected(true);
     thumbnails.setSelectedProperty(MapEditor::Property::Texture, 1);
-    require(render(1).pixelColor(50, 50) == QColor(Qt::green), "Texture changes use fresh cached artwork");
+    // Texture changes use fresh cached artwork
+    QCOMPARE(render(1).pixelColor(50, 50), QColor(Qt::green));
     const auto facingRight = render(1);
     thumbnails.setSelectedProperty(MapEditor::Property::Angle, 90);
-    require(render(1) != facingRight, "Angle changes use the correct cached direction arrow");
+    QVERIFY2(render(1) != facingRight, "Angle changes use the correct cached direction arrow");
 }
 
-void testVertexRendering()
+void MapEditorDrawingTest::testVertexRendering()
 {
     const auto source = createSourceRoom();
 
@@ -455,7 +495,7 @@ void testVertexRendering()
             break;
         }
     }
-    require(vertex, "Vertex preview item exists");
+    QVERIFY2(vertex, "Vertex preview item exists");
     const auto render = [&](int dpr) {
         QImage image(20 * dpr, 20 * dpr, QImage::Format_ARGB32_Premultiplied);
         image.setDevicePixelRatio(dpr);
@@ -469,25 +509,27 @@ void testVertexRendering()
     };
     for (int dpr : {1, 2}) {
         const auto normal = render(dpr);
-        require(normal.pixelColor(10 * dpr, 10 * dpr) == QColor(255, 190, 72),
-                "Cached vertex retains its normal color at each display density");
+        // Cached vertex retains its normal color at each display density
+        QCOMPARE(normal.pixelColor(10 * dpr, 10 * dpr), QColor(255, 190, 72));
         QGraphicsSceneHoverEvent enter(QEvent::GraphicsSceneHoverEnter);
         vertices.scene()->sendEvent(vertex, &enter);
         const auto hovered = render(dpr);
-        require(hovered.pixelColor(10 * dpr, 10 * dpr) == QColor(80, 210, 255), "Cached vertex hover color updates");
-        require(hovered.pixelColor(14 * dpr, 10 * dpr).alpha() > normal.pixelColor(14 * dpr, 10 * dpr).alpha(),
-                "Hovered vertex has a larger visible radius");
+        // Cached vertex hover color updates
+        QCOMPARE(hovered.pixelColor(10 * dpr, 10 * dpr), QColor(80, 210, 255));
+        QVERIFY2(hovered.pixelColor(14 * dpr, 10 * dpr).alpha() > normal.pixelColor(14 * dpr, 10 * dpr).alpha(),
+                 "Hovered vertex has a larger visible radius");
         vertex->setSelected(true);
-        require(render(dpr).pixelColor(10 * dpr, 10 * dpr) == QColor(255, 110, 92),
-                "Cached vertex selection overrides hover");
+        // Cached vertex selection overrides hover
+        QCOMPARE(render(dpr).pixelColor(10 * dpr, 10 * dpr), QColor(255, 110, 92));
         vertex->setSelected(false);
         QGraphicsSceneHoverEvent leave(QEvent::GraphicsSceneHoverLeave);
         vertices.scene()->sendEvent(vertex, &leave);
-        require(render(dpr) == normal, "Vertex returns to its normal cached appearance");
+        // Vertex returns to its normal cached appearance
+        QCOMPARE(render(dpr), normal);
     }
 }
 
-void testPanningAndFreeformWallAttachment()
+void MapEditorDrawingTest::testPanningAndFreeformWallAttachment()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -517,15 +559,16 @@ void testPanningAndFreeformWallAttachment()
         QMouseEvent move(QEvent::MouseMove, end, editor.viewport()->mapToGlobal(end), Qt::NoButton, button,
                          Qt::NoModifier);
         QApplication::sendEvent(editor.viewport(), &move);
-        require(editor.horizontalScrollBar()->value() == horizontal - 40
-                    && editor.verticalScrollBar()->value() == vertical - 30,
-                "Both pan bindings move the viewport, even if Space is released first");
+        QVERIFY2(editor.horizontalScrollBar()->value() == horizontal - 40
+                     && editor.verticalScrollBar()->value() == vertical - 30,
+                 "Both pan bindings move the viewport, even if Space is released first");
         QMouseEvent release(QEvent::MouseButtonRelease, end, editor.viewport()->mapToGlobal(end), button, Qt::NoButton,
                             Qt::NoModifier);
         QApplication::sendEvent(editor.viewport(), &release);
-        require(editor.cursor().shape() == Qt::CrossCursor, "Mouse release ends panning");
-        require(editor.document() == source && editor.drawingPoints().empty() && editor.undoStack()->count() == 0,
-                "Panning leaves geometry and history unchanged");
+        // Mouse release ends panning
+        QCOMPARE(editor.cursor().shape(), Qt::CrossCursor);
+        QVERIFY2(editor.document() == source && editor.drawingPoints().empty() && editor.undoStack()->count() == 0,
+                 "Panning leaves geometry and history unchanged");
     };
     pan(Qt::LeftButton, true);
     pan(Qt::MiddleButton, false);
@@ -538,58 +581,60 @@ void testPanningAndFreeformWallAttachment()
     click(editor, {1024, 256});
     click(editor, {1536, 256});
     click(editor, {1536, 768});
-    require(editor.document() == source && editor.drawingPoints().size() == 3,
-            "Drawing preview does not change the existing wall");
+    QVERIFY2(editor.document() == source && editor.drawingPoints().size() == 3,
+             "Drawing preview does not change the existing wall");
     click(editor, {1024, 768});
-    require(editor.drawingPoints().empty() && editor.document().sectors().size() == 2,
-            "Clicking back on the wall completes the room without retracing or Enter");
-    require(editor.document().walls().size() == 9, "No overlapping closing wall");
-    require(std::count_if(editor.document().walls().begin(), editor.document().walls().end(),
-                          [](const auto &wall) {
-                              return wall.isTwoSided();
-                          })
-                == 1,
-            "The shared segment becomes a portal");
-    require(editor.document().sectors()[1].floorz == -2048 && editor.document().sectors()[1].ceilingz == -16384,
-            "Attachment shares the source room's vertical opening");
-    require(editor.undoStack()->count() == 1, "Attachment is one undo operation");
+    QVERIFY2(editor.drawingPoints().empty() && editor.document().sectors().size() == 2,
+             "Clicking back on the wall completes the room without retracing or Enter");
+    // No overlapping closing wall
+    QCOMPARE(editor.document().walls().size(), 9);
+    QVERIFY2(std::count_if(editor.document().walls().begin(), editor.document().walls().end(),
+                           [](const auto &wall) {
+                               return wall.isTwoSided();
+                           })
+                 == 1,
+             "The shared segment becomes a portal");
+    QVERIFY2(editor.document().sectors()[1].floorz == -2048 && editor.document().sectors()[1].ceilingz == -16384,
+             "Attachment shares the source room's vertical opening");
+    // Attachment is one undo operation
+    QCOMPARE(editor.undoStack()->count(), 1);
     const auto attached = editor.document();
     editor.undo();
-    require(editor.document() == source, "Undo removes the room and both wall splits");
+    QVERIFY2(editor.document() == source, "Undo removes the room and both wall splits");
     editor.redo();
-    require(editor.document() == attached, "Redo restores portal and room");
+    QVERIFY2(editor.document() == attached, "Redo restores portal and room");
 
     QTemporaryDir directory;
-    require(directory.isValid(), "Create temporary directory");
+    QVERIFY2(directory.isValid(), "Create temporary directory");
     QString error;
     const auto path = directory.filePath("attached.map");
-    require(editor.saveMap(path, error), error.toUtf8().constData());
+    QVERIFY2(editor.saveMap(path, error), qPrintable(error));
     MapDocument reopened;
-    require(reopened.openMap(path, error), error.toUtf8().constData());
-    require(reopened.sectors().size() == 2 && reopened.walls().size() == 9
-                && std::count_if(reopened.walls().begin(), reopened.walls().end(),
-                                 [](const auto &wall) {
-                                     return wall.isTwoSided();
-                                 })
-                       == 1,
-            "Saved map retains one shared portal rather than two solid walls");
+    QVERIFY2(reopened.openMap(path, error), qPrintable(error));
+    QVERIFY2(reopened.sectors().size() == 2 && reopened.walls().size() == 9
+                 && std::count_if(reopened.walls().begin(), reopened.walls().end(),
+                                  [](const auto &wall) {
+                                      return wall.isTwoSided();
+                                  })
+                        == 1,
+             "Saved map retains one shared portal rather than two solid walls");
 
     editor.undo();
     click(editor, {1024, 256});
     click(editor, {1536, 256});
     QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QApplication::sendEvent(&editor, &cancel);
-    require(editor.drawingPoints().empty() && editor.document() == source,
-            "Cancelling an attachment leaves the source wall unchanged");
+    QVERIFY2(editor.drawingPoints().empty() && editor.document() == source,
+             "Cancelling an attachment leaves the source wall unchanged");
 }
 
-void testCopyAndPasteSprites()
+void MapEditorDrawingTest::testCopyAndPasteSprites()
 {
     MapEditor editor;
     prepareEditor(editor);
 
     MapDocument spriteMap;
-    require(spriteMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create sprite-copy test room");
+    QVERIFY2(spriteMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create sprite-copy test room");
     auto firstSprite = MapDocument::Sprite{};
     firstSprite.position = {128, 128};
     firstSprite.z = -2048;
@@ -614,38 +659,41 @@ void testCopyAndPasteSprites()
     QApplication::sendEvent(&editor, &copy);
     QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
     QApplication::sendEvent(&editor, &paste);
-    require(editor.document().sprites().size() == 4, "Pasting duplicates all selected sprites");
+    // Pasting duplicates all selected sprites
+    QCOMPARE(editor.document().sprites().size(), 4);
     const auto &pastedFirst = editor.document().sprites()[2];
     const auto &pastedSecond = editor.document().sprites()[3];
     auto expectedFirst = firstSprite;
     auto expectedSecond = secondSprite;
     expectedFirst.position += QPointF(256, 256);
     expectedSecond.position += QPointF(256, 256);
-    require(pastedFirst == expectedFirst && pastedSecond == expectedSecond,
-            "Pasted sprites preserve their spacing and offset by one grid cell");
+    QVERIFY2(pastedFirst == expectedFirst && pastedSecond == expectedSecond,
+             "Pasted sprites preserve their spacing and offset by one grid cell");
     editor.undo();
-    require(editor.document().sprites().size() == 2, "Undo removes the pasted sprites together");
+    // Undo removes the pasted sprites together
+    QCOMPARE(editor.document().sprites().size(), 2);
     editor.redo();
-    require(editor.document().sprites().size() == 4, "Redo restores the pasted sprites");
+    // Redo restores the pasted sprites
+    QCOMPARE(editor.document().sprites().size(), 4);
 }
 
-void testSpritePlacementOnRaisedAndSlopedFloors()
+void MapEditorDrawingTest::testSpritePlacementOnRaisedAndSlopedFloors()
 {
     MapEditor editor;
     prepareEditor(editor);
 
     MapDocument raisedFloorMap;
-    require(raisedFloorMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true),
-            "Create raised-floor sprite test room");
+    QVERIFY2(raisedFloorMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true),
+             "Create raised-floor sprite test room");
     auto raisedFloor = raisedFloorMap.sectors()[0];
     raisedFloor.floorz = -2048;
     raisedFloorMap.setSector(0, raisedFloor);
     editor.recoverDocument(raisedFloorMap, {});
     editor.setMode(MapEditor::Mode::Sprites);
     rightClick(editor, {512, 512});
-    require(editor.document().sprites().size() == 1 && editor.document().sprites()[0].z == -2048
-                && editor.document().sprites()[0].sectorId == 0,
-            "New sprites inherit the flat floor height and sector at their placement point");
+    QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].z == -2048
+                 && editor.document().sprites()[0].sectorId == 0,
+             "New sprites inherit the flat floor height and sector at their placement point");
 
     raisedFloor.floorstat |= 2;
     raisedFloor.floorheinum = 256;
@@ -653,11 +701,11 @@ void testSpritePlacementOnRaisedAndSlopedFloors()
     editor.recoverDocument(raisedFloorMap, {});
     editor.setMode(MapEditor::Mode::Sprites);
     rightClick(editor, {512, 512});
-    require(editor.document().sprites().size() == 1 && editor.document().sprites()[0].z == -1536,
-            "New sprites follow the local height of a sloped floor");
+    QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].z == -1536,
+             "New sprites follow the local height of a sloped floor");
 }
 
-void testEditOverlappingSectors()
+void MapEditorDrawingTest::testEditOverlappingSectors()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -665,9 +713,9 @@ void testEditOverlappingSectors()
     const auto source = createSourceRoom();
 
     MapDocument stacked = source;
-    require(stacked.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true, &error,
-                                std::set<MapDocument::SectorId>{}),
-            "Create independent overlapping fixture");
+    QVERIFY2(stacked.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true, &error,
+                                 std::set<MapDocument::SectorId>{}),
+             "Create independent overlapping fixture");
     stacked.setSectorCeilingZ(1, -32768);
     stacked.setSectorFloorZ(1, -24576);
     editor.recoverDocument(stacked, {});
@@ -680,6 +728,7 @@ void testEditOverlappingSectors()
     QApplication::processEvents();
     const auto choose = [&](int index, const std::function<void()> &operation) {
         bool prompted = false;
+        bool choiceAvailable = false;
         QTimer timer;
         QObject::connect(&timer, &QTimer::timeout, [&] {
             auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
@@ -689,8 +738,10 @@ void testEditOverlappingSectors()
             prompted = true;
             if (index < 0) {
                 dialog->reject();
+            } else if (index >= dialog->comboBoxItems().size()) {
+                dialog->reject();
             } else {
-                require(index < dialog->comboBoxItems().size(), "Target choice exists");
+                choiceAvailable = true;
                 dialog->setTextValue(dialog->comboBoxItems()[index]);
                 dialog->accept();
             }
@@ -698,33 +749,37 @@ void testEditOverlappingSectors()
         timer.start(1);
         operation();
         timer.stop();
-        require(prompted, "Ambiguous target prompts instead of guessing");
+        QVERIFY2(prompted, "Ambiguous target prompts instead of guessing");
+        QVERIFY2(index < 0 || choiceAvailable, "Target choice exists");
     };
     choose(-1, [&] {
         click(editor, {512, 0});
     });
-    require(editor.document() == stacked && editor.drawingPoints().empty(), "Cancelled target chooser changes nothing");
+    QVERIFY2(editor.document() == stacked && editor.drawingPoints().empty(),
+             "Cancelled target chooser changes nothing");
     choose(0, [&] {
         click(editor, {512, 0});
     });
     click(editor, {512, 1024});
-    require(editor.document().sectors().size() == 3 && editor.document().sectors()[1] == stacked.sectors()[1],
-            "Scoped UI drawing splits lower room only");
+    QVERIFY2(editor.document().sectors().size() == 3 && editor.document().sectors()[1] == stacked.sectors()[1],
+             "Scoped UI drawing splits lower room only");
     for (auto w : stacked.sectors()[1].walls) {
-        require(editor.document().walls()[w] == stacked.walls()[w], "UI drawing preserves upper wall");
+        QVERIFY2(editor.document().walls()[w] == stacked.walls()[w], "UI drawing preserves upper wall");
     }
-    require(editor.undoStack()->count() == 1, "Scoped drawing and boundary splits form one undo command");
+    // Scoped drawing and boundary splits form one undo command
+    QCOMPARE(editor.undoStack()->count(), 1);
     const auto split = editor.document();
     editor.undo();
-    require(editor.document() == stacked && scopeStatus == "1 editable sector(s)",
-            "Undo restores independent overlapping topology and scope");
+    QVERIFY2(editor.document() == stacked && scopeStatus == "1 editable sector(s)",
+             "Undo restores independent overlapping topology and scope");
     editor.redo();
-    require(editor.document() == split && scopeStatus == "2 editable sector(s)",
-            "Redo restores only intended edit and both child sectors in scope");
+    QVERIFY2(editor.document() == split && scopeStatus == "2 editable sector(s)",
+             "Redo restores only intended edit and both child sectors in scope");
 
     editor.recoverDocument(stacked, {});
     editor.setMode(MapEditor::Mode::Vertices);
     bool heightPrompted = false;
+    qsizetype fieldCount = 0;
     QTimer heightTimer;
     QObject::connect(&heightTimer, &QTimer::timeout, [&] {
         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -732,7 +787,11 @@ void testEditOverlappingSectors()
             return;
         }
         auto fields = dialog->findChildren<QSpinBox *>();
-        require(fields.size() == 2, "Height range fields exist");
+        fieldCount = fields.size();
+        if (fieldCount != 2) {
+            dialog->reject();
+            return;
+        }
         fields[0]->setValue(-32768);
         fields[1]->setValue(-24576);
         heightPrompted = true;
@@ -741,35 +800,37 @@ void testEditOverlappingSectors()
     heightTimer.start(1);
     editor.filterEditingHeight();
     heightTimer.stop();
-    require(heightPrompted && editor.document() == stacked && editor.undoStack()->count() == 0,
-            "Height filtering is view state, not a map edit");
+    QCOMPARE(fieldCount, 2);
+    QVERIFY2(heightPrompted && editor.document() == stacked && editor.undoStack()->count() == 0,
+             "Height filtering is view state, not a map edit");
     click(editor, {0, 0});
-    require(editor.scene()->selectedItems().size() == 1, "Scope makes coincident vertex selection unambiguous");
+    // Scope makes coincident vertex selection unambiguous
+    QCOMPARE(editor.scene()->selectedItems().size(), 1);
     drag(editor, {0, 0}, {-256, 0});
-    require(editor.document().sectors()[0] == stacked.sectors()[0], "Dragging upper geometry keeps lower boundary");
+    QVERIFY2(editor.document().sectors()[0] == stacked.sectors()[0], "Dragging upper geometry keeps lower boundary");
     for (auto v : stacked.sectors()[0].vertices) {
-        require(editor.document().vertices()[v] == stacked.vertices()[v],
-                "Dragging upper vertex leaves coincident lower vertex unchanged");
+        QVERIFY2(editor.document().vertices()[v] == stacked.vertices()[v],
+                 "Dragging upper vertex leaves coincident lower vertex unchanged");
     }
-    require(!(editor.document() == stacked), "Intended upper vertex moved");
+    QVERIFY2(!(editor.document() == stacked), "Intended upper vertex moved");
     editor.undo();
-    require(editor.document() == stacked, "Vertex move undo restores map");
-    require(editor.setEditingScope(std::set<MapDocument::SectorId>{1}), "Restore upper editing scope");
+    QVERIFY2(editor.document() == stacked, "Vertex move undo restores map");
+    QVERIFY2(editor.setEditingScope(std::set<MapDocument::SectorId>{1}), "Restore upper editing scope");
     click(editor, {0, 0});
     drag(editor, {0, 0}, {1024, 1024});
-    require(editor.document() == stacked, "Invalid collapsing drag is rolled back instead of deleting geometry");
+    QVERIFY2(editor.document() == stacked, "Invalid collapsing drag is rolled back instead of deleting geometry");
     editor.recoverDocument(stacked, {});
     editor.setMode(MapEditor::Mode::Sprites);
     choose(1, [&] {
         rightClick(editor, {768, 768});
     });
-    require(editor.document().sprites().size() == 1 && editor.document().sprites()[0].sectorId == 1
-                && editor.document().sprites()[0].z == -24576,
-            "Sprite placement resolves overlapping sector and inherits its floor");
+    QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].sectorId == 1
+                 && editor.document().sprites()[0].z == -24576,
+             "Sprite placement resolves overlapping sector and inherits its floor");
     editor.editingScopeChanged = {};
 }
 
-void testEditLinkedTrorLayers()
+void MapEditorDrawingTest::testEditLinkedTrorLayers()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -778,36 +839,38 @@ void testEditLinkedTrorLayers()
 
     // Isolation controls picking, not explicit TROR constraints.
     auto tror = source;
-    require(tror.extendTror(0, true, 8192, error).has_value(), "Create linked fixture");
+    QVERIFY2(tror.extendTror(0, true, 8192, error).has_value(), "Create linked fixture");
     editor.recoverDocument(tror, {});
     editor.setMode(MapEditor::Mode::Vertices);
-    require(editor.setEditingScope(std::set<MapDocument::SectorId>{0}), "Isolate linked upper room");
+    QVERIFY2(editor.setEditingScope(std::set<MapDocument::SectorId>{0}), "Isolate linked upper room");
     editor.centerOn(512, 512);
     click(editor, {0, 0});
     drag(editor, {0, 0}, {-256, 0});
     for (const auto &s : editor.document().sectors()) {
-        require(editor.document().vertices()[s.vertices[0]].position == QPointF(-256, 0),
-                "Drag follows link into hidden layer");
+        // Drag follows link into hidden layer
+        QCOMPARE(editor.document().vertices()[s.vertices[0]].position, QPointF(-256, 0));
     }
-    require(editor.undoStack()->index() == 1, "Linked drag is one undo action");
+    // Linked drag is one undo action
+    QCOMPARE(editor.undoStack()->index(), 1);
     editor.undo();
-    require(editor.document() == tror && editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({0}),
-            "Undo restores geometry, links and scope");
+    QVERIFY2(editor.document() == tror && editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({0}),
+             "Undo restores geometry, links and scope");
     const auto splitPoint = editor.mapFromScene(QPointF(512, 0));
     QMouseEvent doubleClick(QEvent::MouseButtonDblClick, splitPoint, editor.viewport()->mapToGlobal(splitPoint),
                             Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(editor.viewport(), &doubleClick);
-    require(editor.document().walls().size() == tror.walls().size() + 2, "Double click splits linked wall pair");
-    require(editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({0}),
-            "Linked split preserves isolation");
+    // Double click splits linked wall pair
+    QCOMPARE(editor.document().walls().size(), tror.walls().size() + 2);
+    QVERIFY2(editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({0}),
+             "Linked split preserves isolation");
     editor.undo();
-    require(editor.document() == tror, "Linked split undo restores all boundaries");
+    QVERIFY2(editor.document() == tror, "Linked split undo restores all boundaries");
     editor.goTrorLayer(true);
-    require(editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({1}), "Navigate to lower layer");
+    QVERIFY2(editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({1}), "Navigate to lower layer");
     editor.goTrorLayer(false);
-    require(editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({0}) && editor.document() == tror
-                && editor.undoStack()->index() == 0,
-            "Layer navigation changes no map history");
+    QVERIFY2(editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({0}) && editor.document() == tror
+                 && editor.undoStack()->index() == 0,
+             "Layer navigation changes no map history");
     bool extensionPrompted = false;
     QTimer extensionTimer;
     QObject::connect(&extensionTimer, &QTimer::timeout, &editor, [&] {
@@ -820,14 +883,14 @@ void testEditLinkedTrorLayers()
     extensionTimer.start(1);
     editor.extendSelectedTror(false);
     extensionTimer.stop();
-    require(extensionPrompted && editor.document().sectors().size() == 3
-                && editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({2}),
-            "Extension command creates and isolates new layer");
+    QVERIFY2(extensionPrompted && editor.document().sectors().size() == 3
+                 && editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({2}),
+             "Extension command creates and isolates new layer");
     const auto extended = editor.document();
     editor.undo();
-    require(editor.document() == tror, "Extension undo restores map");
+    QVERIFY2(editor.document() == tror, "Extension undo restores map");
     editor.redo();
-    require(editor.document() == extended, "Extension redo restores bunch and scope");
+    QVERIFY2(editor.document() == extended, "Extension redo restores bunch and scope");
     bool disconnected = false;
     QTimer disconnectTimer;
     QObject::connect(&disconnectTimer, &QTimer::timeout, &editor, [&] {
@@ -839,13 +902,13 @@ void testEditLinkedTrorLayers()
     disconnectTimer.start(1);
     editor.disconnectSelectedTror(true);
     disconnectTimer.stop();
-    require(disconnected && !editor.document().sectors()[2].floorBunch,
-            "Disconnect command clears selected whole bunch");
+    QVERIFY2(disconnected && !editor.document().sectors()[2].floorBunch,
+             "Disconnect command clears selected whole bunch");
     editor.undo();
-    require(editor.document() == extended, "Disconnection undo restores links");
+    QVERIFY2(editor.document() == extended, "Disconnection undo restores links");
 }
 
-void testAxisConstraints()
+void MapEditorDrawingTest::testAxisConstraints()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -853,7 +916,7 @@ void testAxisConstraints()
     auto *gridScene = static_cast<MapScene *>(editor.scene());
 
     MapDocument fixture;
-    require(fixture.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Axis fixture");
+    QVERIFY2(fixture.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Axis fixture");
     fixture.setPlayerStartPosition({768, 768});
     const auto sprite = fixture.addSprite({256, 256});
     fixture.setSpriteTexture(sprite, 42);
@@ -890,15 +953,15 @@ void testAxisConstraints()
             hover(editor, grab);
             key(editor, Qt::Key_X);
             hover(editor, grab + QPointF(-256, -256));
-            require(position() == original + QPointF(-256, 0), "Axis X fixes Y for every movable object");
+            QVERIFY2(position() == original + QPointF(-256, 0), "Axis X fixes Y for every movable object");
             key(editor, Qt::Key_Y);
-            require(position() == original + QPointF(0, -256), "Switch axis recomputes from original without drift");
+            QVERIFY2(position() == original + QPointF(0, -256), "Switch axis recomputes from original without drift");
             key(editor, Qt::Key_Y);
             const auto freeDelta = drag && kind != 0
                                        ? editor.mapToScene(editor.mapFromScene(grab + QPointF(-256, -256)))
                                              - editor.mapToScene(editor.mapFromScene(grab))
                                        : QPointF(-256, -256);
-            require(position() == original + freeDelta, "Repeat axis key restores free movement");
+            QVERIFY2(position() == original + freeDelta, "Repeat axis key restores free movement");
             key(editor, Qt::Key_X);
             if (drag) {
                 const auto local = editor.mapFromScene(grab + QPointF(-256, -256));
@@ -908,13 +971,13 @@ void testAxisConstraints()
             } else {
                 key(editor, Qt::Key_Return);
             }
-            require(position() == original + QPointF(-256, 0) && editor.undoStack()->count() == 1,
-                    "Constrained movement commits one undo transaction");
+            QVERIFY2(position() == original + QPointF(-256, 0) && editor.undoStack()->count() == 1,
+                     "Constrained movement commits one undo transaction");
             const auto moved = editor.document();
             editor.undo();
-            require(editor.document() == fixture, "Undo constrained movement");
+            QVERIFY2(editor.document() == fixture, "Undo constrained movement");
             editor.redo();
-            require(editor.document() == moved, "Redo constrained movement");
+            QVERIFY2(editor.document() == moved, "Redo constrained movement");
         }
     }
     // Right-drag must reclaim keyboard focus from a property control.
@@ -927,7 +990,8 @@ void testAxisConstraints()
         const auto grab = mode == MapEditor::Mode::Vertices ? QPointF(0, 0) : QPointF(512, 0);
         click(editor, grab);
         click(editor, mode == MapEditor::Mode::Vertices ? QPointF(1024, 0) : QPointF(512, 1024), Qt::ShiftModifier);
-        require(editor.scene()->selectedItems().size() == 2, "Select multiple objects for focused right drag");
+        // Select multiple objects for focused right drag
+        QCOMPARE(editor.scene()->selectedItems().size(), 2);
         QDoubleSpinBox property(editor.viewport());
         property.move(0, 0);
         property.show();
@@ -943,29 +1007,29 @@ void testAxisConstraints()
         QT_WARNING_POP
         property.setFocus();
         QApplication::processEvents();
-        require(property.hasFocus() || property.isAncestorOf(QApplication::focusWidget()),
-                "Property control initially owns focus");
+        QVERIFY2(property.hasFocus() || property.isAncestorOf(QApplication::focusWidget()),
+                 "Property control initially owns focus");
         const auto local = editor.mapFromScene(grab);
         QMouseEvent press(QEvent::MouseButtonPress, local, editor.viewport()->mapToGlobal(local), Qt::RightButton,
                           Qt::RightButton, Qt::NoModifier);
         QApplication::sendEvent(editor.viewport(), &press);
-        require(editor.hasFocus(), "Right drag transfers keyboard focus to editor");
+        QVERIFY2(editor.hasFocus(), "Right drag transfers keyboard focus to editor");
         QKeyEvent x(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier);
         QApplication::sendEvent(QApplication::focusWidget(), &x);
         hover(editor, grab + QPointF(-256, -256));
-        require(editor.document().vertices()[0].position == QPointF(-256, 0)
-                    && editor.document().vertices()[1].position == QPointF(768, 0),
-                "Focused right-drag X constrains all selected endpoints");
+        QVERIFY2(editor.document().vertices()[0].position == QPointF(-256, 0)
+                     && editor.document().vertices()[1].position == QPointF(768, 0),
+                 "Focused right-drag X constrains all selected endpoints");
         QKeyEvent y(QEvent::KeyPress, Qt::Key_Y, Qt::AltModifier);
         QApplication::sendEvent(QApplication::focusWidget(), &y);
         hover(editor, grab + QPointF(-128, -128), Qt::AltModifier);
-        require(editor.document().vertices()[0].position.x() == 0
-                    && editor.document().vertices()[1].position.x() == 1024,
-                "Switching axis while Alt is held preserves fixed coordinate");
+        QVERIFY2(editor.document().vertices()[0].position.x() == 0
+                     && editor.document().vertices()[1].position.x() == 1024,
+                 "Switching axis while Alt is held preserves fixed coordinate");
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(QApplication::focusWidget(), &escape);
-        require(editor.document() == fixture && editor.undoStack()->count() == 0,
-                "Escape cancels constrained right-drag of multiple objects");
+        QVERIFY2(editor.document() == fixture && editor.undoStack()->count() == 0,
+                 "Escape cancels constrained right-drag of multiple objects");
     }
     editor.recoverDocument(fixture, {});
     editor.setMode(MapEditor::Mode::Vertices);
@@ -977,25 +1041,26 @@ void testAxisConstraints()
     key(editor, Qt::Key_X);
     hover(editor, {212, 173});
     const auto delta = editor.document().vertices()[0].position;
-    require(delta.y() == 0 && editor.document().vertices()[1].position == QPointF(1024, 0) + delta,
-            "Rotated-grid snapping keeps locked coordinate and selection spacing");
+    QVERIFY2(delta.y() == 0 && editor.document().vertices()[1].position == QPointF(1024, 0) + delta,
+             "Rotated-grid snapping keeps locked coordinate and selection spacing");
     const auto grid = gridScene->toGrid(delta);
-    require(std::abs(grid.x() / 256 - std::round(grid.x() / 256)) < 0.00001,
-            "Constrained point lies on rotated grid line");
+    QVERIFY2(std::abs(grid.x() / 256 - std::round(grid.x() / 256)) < 0.00001,
+             "Constrained point lies on rotated grid line");
     hover(editor, {212, 173}, Qt::AltModifier);
     const auto free = editor.mapToScene(editor.mapFromScene({212, 173})).x() - 512;
-    require(std::abs(editor.document().vertices()[0].position.x() - free) < 0.00001
-                && editor.document().vertices()[0].position.y() == 0,
-            "Alt disables snapping without unlocking axis");
+    QVERIFY2(std::abs(editor.document().vertices()[0].position.x() - free) < 0.00001
+                 && editor.document().vertices()[0].position.y() == 0,
+             "Alt disables snapping without unlocking axis");
     key(editor, Qt::Key_Escape);
-    require(editor.document() == fixture && editor.undoStack()->count() == 0,
-            "Cancel constrained movement restores originals");
+    QVERIFY2(editor.document() == fixture && editor.undoStack()->count() == 0,
+             "Cancel constrained movement restores originals");
     gridScene->setGridAngle(0);
     editor.moveSelection();
     hover(editor, {512, 0});
     hover(editor, {256, -256});
     key(editor, Qt::Key_Return);
-    require(editor.document().vertices()[0].position == QPointF(-256, -256), "Next move starts unconstrained");
+    // Next move starts unconstrained
+    QCOMPARE(editor.document().vertices()[0].position, QPointF(-256, -256));
 
     // Pivot preview and acceptance share the same constrained coordinate.
     for (bool mirror : {false, true}) {
@@ -1026,14 +1091,14 @@ void testAxisConstraints()
                 y = box;
             }
         }
-        require(x && y && x->value() == 256 && y->value() == 512,
-                "Constrained pivot previews along selection-center axis");
+        QVERIFY2(x && y && x->value() == 256 && y->value() == 512,
+                 "Constrained pivot previews along selection-center axis");
         key(editor, Qt::Key_Y);
-        require(x->value() == 512 && y->value() == 768, "Pivot axis switching uses original pivot");
+        QVERIFY2(x->value() == 512 && y->value() == 768, "Pivot axis switching uses original pivot");
         click(editor, {256, 768});
-        require(x->value() == 512 && y->value() == 768, "Pivot click accepts constrained preview");
+        QVERIFY2(x->value() == 512 && y->value() == 768, "Pivot click accepts constrained preview");
         key(editor, Qt::Key_Escape);
-        require(editor.document() == fixture, "Pivot cancellation leaves geometry unchanged");
+        QVERIFY2(editor.document() == fixture, "Pivot cancellation leaves geometry unchanged");
     }
     editor.recoverDocument(fixture, {});
     editor.setMode(MapEditor::Mode::Sectors);
@@ -1042,18 +1107,18 @@ void testAxisConstraints()
         QKeyEvent event(QEvent::KeyPress, code, Qt::ControlModifier);
         QApplication::sendEvent(&editor, &event);
     }
-    require(editor.hasFloatingPaste(), "Axis floating paste exists");
+    QVERIFY2(editor.hasFloatingPaste(), "Axis floating paste exists");
     const auto pasteOrigin = editor.scene()->selectedItems().front()->pos();
     editor.moveSelection();
     hover(editor, {512, 512});
     key(editor, Qt::Key_X);
     hover(editor, {2048, 1024});
-    require(editor.scene()->selectedItems().front()->pos().y() == pasteOrigin.y(), "Floating paste movement fixes Y");
+    QVERIFY2(editor.scene()->selectedItems().front()->pos().y() == pasteOrigin.y(), "Floating paste movement fixes Y");
     key(editor, Qt::Key_Y);
-    require(editor.scene()->selectedItems().front()->pos().x() == pasteOrigin.x(),
-            "Floating paste axis switch restores X");
+    QVERIFY2(editor.scene()->selectedItems().front()->pos().x() == pasteOrigin.x(),
+             "Floating paste axis switch restores X");
     key(editor, Qt::Key_Escape);
-    require(!editor.hasFloatingPaste() && editor.document() == fixture, "Cancel constrained paste is atomic");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document() == fixture, "Cancel constrained paste is atomic");
     editor.newMap();
     editor.setDrawTool(MapEditor::DrawTool::Freeform);
     editor.centerOn(512, 512);
@@ -1061,24 +1126,27 @@ void testAxisConstraints()
     key(editor, Qt::Key_X);
     hover(editor, {512, 256});
     click(editor, {512, 256});
-    require(editor.drawingPoints().back() == QPointF(512, 0), "Draw segment constrained to X");
+    // Draw segment constrained to X
+    QCOMPARE(editor.drawingPoints().back(), QPointF(512, 0));
     key(editor, Qt::Key_Y);
     click(editor, {768, 512});
-    require(editor.drawingPoints().back() == QPointF(512, 512), "Next segment uses its own origin");
+    // Next segment uses its own origin
+    QCOMPARE(editor.drawingPoints().back(), QPointF(512, 512));
     click(editor, {768, 768});
-    require(editor.drawingPoints().back() == QPointF(768, 768), "Drawing resets constraint after each point");
+    // Drawing resets constraint after each point
+    QCOMPARE(editor.drawingPoints().back(), QPointF(768, 768));
     key(editor, Qt::Key_Escape);
-    require(editor.drawingPoints().empty() && editor.document().sectors().empty(), "Cancel constrained drawing");
+    QVERIFY2(editor.drawingPoints().empty() && editor.document().sectors().empty(), "Cancel constrained drawing");
 }
 
-void testSelectionAndFloatingPasteTransforms()
+void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
 {
     MapEditor editor;
     prepareEditor(editor);
     editor.setGridSize(256);
 
     MapDocument original;
-    require(original.addPolyline({{0, 0}, {1024, 0}, {1024, 512}, {0, 512}}, true), "Transform UI source");
+    QVERIFY2(original.addPolyline({{0, 0}, {1024, 0}, {1024, 512}, {0, 512}}, true), "Transform UI source");
     original.setPlayerStartPosition({256, 256});
     const auto sprite = original.addSprite({128, 128});
     original.setSpriteAngle(sprite, 30);
@@ -1093,34 +1161,34 @@ void testSelectionAndFloatingPasteTransforms()
                 return box;
             }
         }
-        require(false, "Transform angle control exists");
-        return nullptr;
+        QFAIL("Transform angle control missing");
     };
     editor.rotateSelection();
     angleBox()->setValue(90);
-    require(editor.document() == original && editor.undoStack()->count() == 0,
-            "Rotation preview leaves document and history untouched");
+    QVERIFY2(editor.document() == original && editor.undoStack()->count() == 0,
+             "Rotation preview leaves document and history untouched");
     key(editor, Qt::Key_Escape);
-    require(editor.document() == original && editor.scene()->selectedItems().size() == 1,
-            "Rotation cancellation preserves selection and geometry");
+    QVERIFY2(editor.document() == original && editor.scene()->selectedItems().size() == 1,
+             "Rotation cancellation preserves selection and geometry");
     editor.rotateSelection();
     angleBox()->setValue(90);
     key(editor, Qt::Key_Return);
     const auto rotated = editor.document();
-    require(!(rotated == original) && editor.undoStack()->count() == 1, "Exact rotation commits one undo operation");
-    require(rotated.sprites()[0].angle == 120 && rotated.playerStart().angle == 90,
-            "Sector rotation includes directional objects");
+    QVERIFY2(!(rotated == original) && editor.undoStack()->count() == 1, "Exact rotation commits one undo operation");
+    QVERIFY2(rotated.sprites()[0].angle == 120 && rotated.playerStart().angle == 90,
+             "Sector rotation includes directional objects");
     editor.undo();
-    require(editor.document() == original, "Rotation undo restores all properties");
+    QVERIFY2(editor.document() == original, "Rotation undo restores all properties");
     editor.redo();
-    require(editor.document() == rotated, "Rotation redo restores all properties");
+    QVERIFY2(editor.document() == rotated, "Rotation redo restores all properties");
     editor.undo();
     editor.mirrorSelection(true);
     key(editor, Qt::Key_Return);
-    require(editor.document().sprites()[0].position == QPointF(896, 128) && editor.document().sprites()[0].angle == 150,
-            "Horizontal mirror flips X and facing");
+    QVERIFY2(editor.document().sprites()[0].position == QPointF(896, 128)
+                 && editor.document().sprites()[0].angle == 150,
+             "Horizontal mirror flips X and facing");
     editor.undo();
-    require(editor.document() == original, "Mirror is undoable");
+    QVERIFY2(editor.document() == original, "Mirror is undoable");
     editor.rotateSelection();
     for (auto *button : editor.findChildren<QPushButton *>()) {
         if (button->isVisible() && button->text() == "Pick pivot in map") {
@@ -1130,7 +1198,8 @@ void testSelectionAndFloatingPasteTransforms()
     click(editor, {0, 0});
     angleBox()->setValue(90);
     key(editor, Qt::Key_Return);
-    require(editor.document().vertices()[1].position == QPointF(0, 1024), "Custom pivot rotation uses picked origin");
+    // Custom pivot rotation uses picked origin
+    QCOMPARE(editor.document().vertices()[1].position, QPointF(0, 1024));
     editor.undo();
     editor.rotateSelection();
     for (auto *box : editor.findChildren<QDoubleSpinBox *>("transformPivotX")) {
@@ -1140,34 +1209,34 @@ void testSelectionAndFloatingPasteTransforms()
     }
     angleBox()->setValue(180);
     key(editor, Qt::Key_Return);
-    require(editor.document() == original && angleBox()->isVisible(),
-            "Invalid preview cannot commit and remains adjustable");
+    QVERIFY2(editor.document() == original && angleBox()->isVisible(),
+             "Invalid preview cannot commit and remains adjustable");
     key(editor, Qt::Key_Escape);
     editor.rotateSelection();
     hover(editor, {1024, 256});
     hover(editor, {512, 768});
-    require(angleBox()->value() == 90, "Pointer rotation uses pivot-relative angle");
+    QVERIFY2(angleBox()->value() == 90, "Pointer rotation uses pivot-relative angle");
     key(editor, Qt::Key_Escape);
     editor.rotateSelection();
     angleBox()->setValue(90);
     editor.setMode(MapEditor::Mode::Lines);
-    require(editor.document() == original, "Mode switch cancels preview");
+    QVERIFY2(editor.document() == original, "Mode switch cancels preview");
     editor.setMode(MapEditor::Mode::Sectors);
     click(editor, {512, 256});
     editor.copySelectedSectors();
     editor.pasteCopiedSectors();
-    require(editor.hasFloatingPaste(), "Transform floating paste source");
+    QVERIFY2(editor.hasFloatingPaste(), "Transform floating paste source");
     editor.rotateSelection();
     angleBox()->setValue(90);
     key(editor, Qt::Key_Return);
-    require(editor.hasFloatingPaste() && editor.document() == original,
-            "Transforming a floating paste keeps placement pending");
+    QVERIFY2(editor.hasFloatingPaste() && editor.document() == original,
+             "Transforming a floating paste keeps placement pending");
     key(editor, Qt::Key_Escape);
-    require(!editor.hasFloatingPaste() && editor.document() == original,
-            "Cancelling transformed paste leaves source intact");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document() == original,
+             "Cancelling transformed paste leaves source intact");
 }
 
-void testKeyboardMovement()
+void MapEditorDrawingTest::testKeyboardMovement()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -1183,41 +1252,43 @@ void testKeyboardMovement()
                              : mode == MapEditor::Mode::Lines  ? QPointF(512, 0)
                                                                : QPointF(512, 512);
         click(editor, grab);
-        require(editor.scene()->selectedItems().size() == 1, "Select object for keyboard move");
+        // Select object for keyboard move
+        QCOMPARE(editor.scene()->selectedItems().size(), 1);
         editor.moveSelection();
         hover(editor, grab);
-        require(!editor.canAutosave(), "Move preview is an open transaction");
+        QVERIFY2(!editor.canAutosave(), "Move preview is an open transaction");
         hover(editor, grab + QPointF(-256, 0));
-        require(editor.document().vertices()[0].position == QPointF(-256, 0), "Keyboard move snaps geometry");
+        // Keyboard move snaps geometry
+        QCOMPARE(editor.document().vertices()[0].position, QPointF(-256, 0));
         key(editor, Qt::Key_Escape);
-        require(editor.document() == source && editor.undoStack()->count() == 0
-                    && editor.scene()->selectedItems().size() == 1 && editor.canAutosave(),
-                "Escape restores document and selection without undo history");
+        QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0
+                     && editor.scene()->selectedItems().size() == 1 && editor.canAutosave(),
+                 "Escape restores document and selection without undo history");
         editor.moveSelection();
         hover(editor, grab);
         hover(editor, grab + QPointF(-256, 0));
         click(editor, grab + QPointF(-256, 0));
         const auto moved = editor.document();
-        require(!(moved == source) && editor.undoStack()->count() == 1 && editor.canAutosave(),
-                "Click commits one keyboard move");
+        QVERIFY2(!(moved == source) && editor.undoStack()->count() == 1 && editor.canAutosave(),
+                 "Click commits one keyboard move");
         if (mode == MapEditor::Mode::Lines) {
-            require(moved.vertices()[1].position == QPointF(768, 0) && moved.vertices()[2] == source.vertices()[2],
-                    "Line move translates both endpoints only");
+            QVERIFY2(moved.vertices()[1].position == QPointF(768, 0) && moved.vertices()[2] == source.vertices()[2],
+                     "Line move translates both endpoints only");
         }
         if (mode == MapEditor::Mode::Sectors) {
             for (std::size_t v = 0; v < source.vertices().size(); ++v) {
-                require(moved.vertices()[v].position == source.vertices()[v].position + QPointF(-256, 0),
-                        "Sector keyboard move translates all boundary vertices");
+                // Sector keyboard move translates all boundary vertices
+                QCOMPARE(moved.vertices()[v].position, source.vertices()[v].position + QPointF(-256, 0));
             }
         }
         editor.undo();
-        require(editor.document() == source, "Keyboard move undo");
+        QVERIFY2(editor.document() == source, "Keyboard move undo");
         editor.redo();
-        require(editor.document() == moved, "Keyboard move redo");
+        QVERIFY2(editor.document() == moved, "Keyboard move redo");
     }
 }
 
-void testMoveSelectedVertices()
+void MapEditorDrawingTest::testMoveSelectedVertices()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -1232,29 +1303,29 @@ void testMoveSelectedVertices()
     // Toolbar movement starts at the center of the selected vertices.
     const QPointF selectionCenter(512, 0);
     editor.moveSelection();
-    require(editor.document() == source, "Starting toolbar move leaves the selection in place");
+    QVERIFY2(editor.document() == source, "Starting toolbar move leaves the selection in place");
     hover(editor, selectionCenter);
-    require(editor.document() == source, "Centered pointer leaves the selection in place");
+    QVERIFY2(editor.document() == source, "Centered pointer leaves the selection in place");
     hover(editor, selectionCenter + QPointF(-100, 0), Qt::AltModifier);
     const auto freeDelta = editor.mapToScene(editor.mapFromScene(selectionCenter + QPointF(-100, 0))) - selectionCenter;
-    require(editor.document().vertices()[0].position == freeDelta
-                && editor.document().vertices()[1].position == QPointF(1024, 0) + freeDelta,
-            "Alt moves multiple selected vertices freely while preserving spacing");
+    QVERIFY2(editor.document().vertices()[0].position == freeDelta
+                 && editor.document().vertices()[1].position == QPointF(1024, 0) + freeDelta,
+             "Alt moves multiple selected vertices freely while preserving spacing");
     key(editor, Qt::Key_Escape);
     click(editor, {0, 0});
     editor.moveSelection();
     hover(editor, {0, 0});
     hover(editor, {1024, 1024});
     key(editor, Qt::Key_Return);
-    require(editor.document() == source && editor.undoStack()->count() == 0,
-            "Invalid keyboard move rolls back without history");
+    QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0,
+             "Invalid keyboard move rolls back without history");
     editor.moveSelection();
     key(editor, Qt::Key_Return);
-    require(editor.document() == source && editor.undoStack()->count() == 0,
-            "Confirming without moving creates no history");
+    QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0,
+             "Confirming without moving creates no history");
 }
 
-void testSpriteInsertionAndEditing()
+void MapEditorDrawingTest::testSpriteInsertionAndEditing()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -1264,78 +1335,95 @@ void testSpriteInsertionAndEditing()
     editor.recoverDocument(source, {});
     editor.setMode(MapEditor::Mode::Sprites);
     editor.centerOn(512, 512);
-    const auto checkEmptySpritePreview = [&] {
-        require(editor.document().sprites().size() == 1 && editor.document().sprites()[0].texture == -1
-                    && editor.document().sprites()[0].position == QPointF(256, 256)
-                    && editor.document().sprites()[0].sectorId == 0 && editor.document().sprites()[0].z == -2048,
-                "Empty sprite exists at its final placement before texture picker opens");
+    // Capture the preview during event handling and assert after the picker returns.
+    std::optional<MapDocument::Sprite> preview;
+    bool selectedAtTarget = false;
+    bool pending = false;
+    const auto capturePreview = [&] {
+        const auto &sprites = editor.document().sprites();
+        if (sprites.size() == 1) {
+            preview = sprites.front();
+        }
         const auto selected = editor.scene()->selectedItems();
-        require(selected.size() == 1 && selected.front()->isVisible() && selected.front()->pos() == QPointF(256, 256),
-                "Empty sprite preview is visible and selected before texture picker opens");
-        require(!editor.canAutosave() && editor.undoStack()->count() == 0,
-                "Sprite preview remains pending until texture choice");
+        selectedAtTarget =
+            selected.size() == 1 && selected.front()->isVisible() && selected.front()->pos() == QPointF(256, 256);
+        pending = !editor.canAutosave() && editor.undoStack()->count() == 0;
+    };
+    const auto checkPreview = [&] {
+        QVERIFY2(preview.has_value(), "One sprite exists when the picker opens");
+        QCOMPARE(preview->texture, -1);
+        QCOMPARE(preview->position, QPointF(256, 256));
+        QCOMPARE(preview->sectorId, 0);
+        QCOMPARE(preview->z, -2048);
+        QVERIFY2(selectedAtTarget, "Sprite preview is visible and selected at the placement point");
+        QVERIFY2(pending, "Sprite preview remains pending until texture choice");
+        preview.reset();
     };
     editor.setTextureSelector([&](std::optional<int>) -> std::optional<MapEditor::SpriteTexture> {
-        checkEmptySpritePreview();
+        capturePreview();
         return std::nullopt;
     });
     editor.addSprite();
     click(editor, {256, 256});
-    require(editor.document() == source && editor.undoStack()->count() == 0,
-            "Cancel add texture picker creates no sprite or history");
+    checkPreview();
+    QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0,
+             "Cancel add texture picker creates no sprite or history");
     editor.setTextureSelector([&](std::optional<int>) -> std::optional<MapEditor::SpriteTexture> {
-        checkEmptySpritePreview();
+        capturePreview();
         return MapEditor::SpriteTexture{42, QImage()};
     });
     editor.addSprite();
     click(editor, {256, 256});
+    checkPreview();
     editor.setTextureSelector([](std::optional<int>) -> std::optional<MapEditor::SpriteTexture> {
         return MapEditor::SpriteTexture{42, QImage()};
     });
-    require(editor.document().sprites().size() == 1 && editor.document().sprites()[0].texture == 42
-                && editor.document().sprites()[0].position == QPointF(256, 256)
-                && editor.document().sprites()[0].sectorId == 0 && editor.document().sprites()[0].z == -2048
-                && editor.undoStack()->count() == 1,
-            "Add sprite sets texture, snapped position, sector and floor in one edit");
+    QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].texture == 42
+                 && editor.document().sprites()[0].position == QPointF(256, 256)
+                 && editor.document().sprites()[0].sectorId == 0 && editor.document().sprites()[0].z == -2048
+                 && editor.undoStack()->count() == 1,
+             "Add sprite sets texture, snapped position, sector and floor in one edit");
     const auto withSprite = editor.document();
     editor.moveSelection();
     hover(editor, {256, 256});
     hover(editor, {512, 256});
     key(editor, Qt::Key_Return);
-    require(editor.document().sprites()[0].position == QPointF(512, 256) && editor.undoStack()->count() == 2,
-            "Enter commits sprite keyboard movement");
+    QVERIFY2(editor.document().sprites()[0].position == QPointF(512, 256) && editor.undoStack()->count() == 2,
+             "Enter commits sprite keyboard movement");
     editor.undo();
-    require(editor.document() == withSprite, "Undo sprite movement");
+    QVERIFY2(editor.document() == withSprite, "Undo sprite movement");
     click(editor, {512, 512});
     editor.moveSelection();
     hover(editor, {512, 512});
     hover(editor, {768, 512});
     key(editor, Qt::Key_Return);
-    require(editor.document().playerStart().position == QPointF(768, 512), "Keyboard move supports player start");
+    // Keyboard move supports player start
+    QCOMPARE(editor.document().playerStart().position, QPointF(768, 512));
     editor.undo();
 
     // A toolbar invocation starts outside the viewport and waits for a placement click.
     QCursor::setPos(editor.viewport()->mapToGlobal(QPoint(-30, -30)));
     editor.addSprite();
-    require(editor.document() == withSprite, "Toolbar add waits for a position");
+    QVERIFY2(editor.document() == withSprite, "Toolbar add waits for a position");
     key(editor, Qt::Key_Escape);
     click(editor, {768, 768});
-    require(editor.document() == withSprite, "Escape cancels pending sprite placement");
+    QVERIFY2(editor.document() == withSprite, "Escape cancels pending sprite placement");
     QCursor::setPos(editor.viewport()->mapToGlobal(QPoint(-30, -30)));
     editor.addSprite();
     click(editor, {768, 768});
-    require(editor.document().sprites().size() == 2, "Toolbar add places sprite at clicked position");
+    // Toolbar add places sprite at clicked position
+    QCOMPARE(editor.document().sprites().size(), 2);
     editor.undo();
-    require(editor.document() == withSprite, "Toolbar add undo");
+    QVERIFY2(editor.document() == withSprite, "Toolbar add undo");
     click(editor, {256, 256});
     QCursor::setPos(editor.viewport()->mapToGlobal(QPoint(-30, -30)));
     editor.moveSelection();
     hover(editor, {256, 256});
-    require(editor.document() == withSprite, "Toolbar move establishes origin on entering the map");
+    QVERIFY2(editor.document() == withSprite, "Toolbar move establishes origin on entering the map");
     hover(editor, {512, 256});
     QFocusEvent lostFocus(QEvent::FocusOut);
     QApplication::sendEvent(&editor, &lostFocus);
-    require(editor.document() == withSprite && editor.canAutosave(), "Losing focus cancels movement safely");
+    QVERIFY2(editor.document() == withSprite && editor.canAutosave(), "Losing focus cancels movement safely");
 
     // Property edits and surface alignment participate in the normal undo stack.
     editor.recoverDocument(withSprite, {});
@@ -1343,64 +1431,70 @@ void testSpriteInsertionAndEditing()
     click(editor, {256, 256});
     editor.setSelectedProperty(MapEditor::Property::Alignment, 2);
     editor.setSelectedProperty(MapEditor::Property::SpriteSlope, -4096);
-    require(editor.document().sprites()[0].slope() == -4096, "Sprite slope property edits packed representation");
+    // Sprite slope property edits packed representation
+    QCOMPARE(editor.document().sprites()[0].slope(), -4096);
     editor.undo();
-    require(editor.document().sprites()[0].slope() == 0, "Undo slope property");
+    // Undo slope property
+    QCOMPARE(editor.document().sprites()[0].slope(), 0);
     editor.redo();
-    require(editor.document().sprites()[0].slope() == -4096, "Redo slope property");
+    // Redo slope property
+    QCOMPARE(editor.document().sprites()[0].slope(), -4096);
     const auto beforeAlign = editor.document();
     editor.alignSelectedSpritesToSurface(true);
-    require(editor.document().sprites()[0].slope() == 0
-                && editor.document().sprites()[0].z == editor.document().sectors()[0].floorz,
-            "Alignment action matches flat floor");
+    QVERIFY2(editor.document().sprites()[0].slope() == 0
+                 && editor.document().sprites()[0].z == editor.document().sectors()[0].floorz,
+             "Alignment action matches flat floor");
     editor.undo();
-    require(editor.document() == beforeAlign, "Undo alignment restores slope and height");
+    QVERIFY2(editor.document() == beforeAlign, "Undo alignment restores slope and height");
 
     // Enter edits a selected sprite, but never the player start or an empty selection.
     editor.recoverDocument(withSprite, {});
     editor.setMode(MapEditor::Mode::Sprites);
     click(editor, {256, 256});
     int pickerCalls = 0;
+    std::optional<int> initialTexture;
     editor.setTextureSelector([&](std::optional<int> current) -> std::optional<MapEditor::SpriteTexture> {
         ++pickerCalls;
-        require(current == 42, "Enter picker starts at the current sprite texture");
+        initialTexture = current;
         return MapEditor::SpriteTexture{43, QImage()};
     });
     key(editor, Qt::Key_Return);
+    QCOMPARE(initialTexture, 42);
     auto textured = withSprite;
     textured.setSpriteTexture(0, 43);
-    require(editor.document() == textured && pickerCalls == 1 && editor.undoStack()->count() == 1
-                && editor.scene()->selectedItems().size() == 1,
-            "Enter changes only sprite texture in one undoable edit and retains selection");
+    QVERIFY2(editor.document() == textured && pickerCalls == 1 && editor.undoStack()->count() == 1
+                 && editor.scene()->selectedItems().size() == 1,
+             "Enter changes only sprite texture in one undoable edit and retains selection");
     editor.undo();
-    require(editor.document() == withSprite, "Undo Enter texture change");
+    QVERIFY2(editor.document() == withSprite, "Undo Enter texture change");
     editor.redo();
-    require(editor.document() == textured, "Redo Enter texture change");
+    QVERIFY2(editor.document() == textured, "Redo Enter texture change");
     editor.setTextureSelector([&](std::optional<int>) -> std::optional<MapEditor::SpriteTexture> {
         ++pickerCalls;
         return std::nullopt;
     });
     key(editor, Qt::Key_Enter);
-    require(pickerCalls == 2 && editor.document() == textured && editor.undoStack()->count() == 1,
-            "Keypad Enter opens picker; cancellation changes neither map nor history");
+    QVERIFY2(pickerCalls == 2 && editor.document() == textured && editor.undoStack()->count() == 1,
+             "Keypad Enter opens picker; cancellation changes neither map nor history");
     QKeyEvent repeatedEnter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString(), true);
     QApplication::sendEvent(&editor, &repeatedEnter);
-    require(pickerCalls == 2, "Held Enter does not reopen picker");
+    // Held Enter does not reopen picker
+    QCOMPARE(pickerCalls, 2);
     click(editor, {512, 512});
     key(editor, Qt::Key_Return);
     editor.scene()->clearSelection();
     key(editor, Qt::Key_Return);
-    require(pickerCalls == 2 && editor.document() == textured, "Enter ignores player start and empty selection");
+    QVERIFY2(pickerCalls == 2 && editor.document() == textured, "Enter ignores player start and empty selection");
     click(editor, {256, 256});
     editor.moveSelection();
     hover(editor, {256, 256});
     hover(editor, {512, 256});
     key(editor, Qt::Key_Return);
-    require(pickerCalls == 2 && editor.document().sprites()[0].position == QPointF(512, 256),
-            "Enter confirms active move without opening texture picker");
+    QVERIFY2(pickerCalls == 2 && editor.document().sprites()[0].position == QPointF(512, 256),
+             "Enter confirms active move without opening texture picker");
 }
 
-void testFloatingSectorPaste()
+void MapEditorDrawingTest::testFloatingSectorPaste()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -1420,10 +1514,10 @@ void testFloatingSectorPaste()
     shortcut(Qt::Key_C);
     QCursor::setPos(editor.viewport()->mapToGlobal(editor.mapFromScene({2048, 0})));
     shortcut(Qt::Key_V);
-    require(editor.hasFloatingPaste() && editor.document() == source && editor.undoStack()->count() == 0,
-            "Paste creates a floating group without changing geometry or history");
-    require(!editor.canAutosave() && editor.hasUnsavedChanges(),
-            "Pending paste participates in dirty and autosave state");
+    QVERIFY2(editor.hasFloatingPaste() && editor.document() == source && editor.undoStack()->count() == 0,
+             "Paste creates a floating group without changing geometry or history");
+    QVERIFY2(!editor.canAutosave() && editor.hasUnsavedChanges(),
+             "Pending paste participates in dirty and autosave state");
     const auto dragFloating = [&](QPointF from, QPointF to) {
         const QPoint a = editor.mapFromScene(from), b = editor.mapFromScene(to);
         QMouseEvent press(QEvent::MouseButtonPress, a, editor.viewport()->mapToGlobal(a), Qt::RightButton,
@@ -1436,61 +1530,62 @@ void testFloatingSectorPaste()
                             Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(editor.viewport(), &release);
     };
-    require(editor.scene()->selectedItems().size() == 1, "Floating sectors are selected as one group");
+    // Floating sectors are selected as one group
+    QCOMPARE(editor.scene()->selectedItems().size(), 1);
     const auto floatingItem = editor.scene()->selectedItems().front();
     const auto floatingOffset = floatingItem->pos();
     const auto floatingCenter = floatingItem->sceneBoundingRect().center();
     dragFloating(floatingCenter, floatingCenter + QPointF(512, 0));
-    require(editor.hasFloatingPaste() && editor.document() == source && editor.undoStack()->count() == 0,
-            "Releasing a floating-sector drag does not settle it");
+    QVERIFY2(editor.hasFloatingPaste() && editor.document() == source && editor.undoStack()->count() == 0,
+             "Releasing a floating-sector drag does not settle it");
     click(editor, {-512, -512});
-    require(!editor.hasFloatingPaste() && editor.document().sectors().size() == 2 && editor.undoStack()->count() == 1
-                && editor.undoStack()->undoText() == "Paste sectors",
-            "Deselect settles the entire paste as one undo step");
-    require(editor.document().vertices()[4].position
-                == source.vertices()[0].position + floatingOffset + QPointF(512, 0),
-            "Floating movement snaps the group without moving its source");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().size() == 2 && editor.undoStack()->count() == 1
+                 && editor.undoStack()->undoText() == "Paste sectors",
+             "Deselect settles the entire paste as one undo step");
+    QVERIFY2(editor.document().vertices()[4].position
+                 == source.vertices()[0].position + floatingOffset + QPointF(512, 0),
+             "Floating movement snaps the group without moving its source");
     const auto pastedSectors = editor.document();
     editor.undo();
-    require(editor.document() == source, "Undo removes the entire sector paste");
+    QVERIFY2(editor.document() == source, "Undo removes the entire sector paste");
     editor.redo();
-    require(editor.document() == pastedSectors, "Redo restores final placement");
+    QVERIFY2(editor.document() == pastedSectors, "Redo restores final placement");
     shortcut(Qt::Key_V);
     key(editor, Qt::Key_Escape);
-    require(!editor.hasFloatingPaste() && editor.document() == pastedSectors && editor.undoStack()->count() == 1,
-            "Escape cancels a paste without creating history");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document() == pastedSectors && editor.undoStack()->count() == 1,
+             "Escape cancels a paste without creating history");
     shortcut(Qt::Key_V);
     editor.undo();
-    require(!editor.hasFloatingPaste() && editor.document() == pastedSectors && editor.undoStack()->index() == 1,
-            "Undo during floating paste cancels only the pending copy");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document() == pastedSectors && editor.undoStack()->index() == 1,
+             "Undo during floating paste cancels only the pending copy");
     shortcut(Qt::Key_V);
     editor.scene()->clearSelection();
     QApplication::processEvents();
-    require(!editor.hasFloatingPaste() && editor.document().sectors().size() == 3,
-            "Explicit selection clearing also settles the paste");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().size() == 3,
+             "Explicit selection clearing also settles the paste");
     editor.undo();
     shortcut(Qt::Key_V);
     editor.setMode(MapEditor::Mode::Lines);
-    require(!editor.hasFloatingPaste() && editor.document().sectors().size() == 3,
-            "Mode switch settles a floating paste");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().size() == 3,
+             "Mode switch settles a floating paste");
     editor.undo();
     editor.setMode(MapEditor::Mode::Sectors);
     shortcut(Qt::Key_V);
     QTemporaryDir pasteDirectory;
     QString pasteError;
-    require(editor.saveMap(pasteDirectory.filePath("paste.map"), pasteError),
-            "Save settles and saves floating sectors");
-    require(!editor.hasFloatingPaste() && !editor.hasUnsavedChanges(), "Saved paste is clean");
+    QVERIFY2(editor.saveMap(pasteDirectory.filePath("paste.map"), pasteError),
+             "Save settles and saves floating sectors");
+    QVERIFY2(!editor.hasFloatingPaste() && !editor.hasUnsavedChanges(), "Saved paste is clean");
     MapDocument savedPaste;
-    require(savedPaste.openMap(pasteDirectory.filePath("paste.map"), pasteError) && savedPaste.sectors().size() == 3,
-            "Saved map contains settled paste");
+    QVERIFY2(savedPaste.openMap(pasteDirectory.filePath("paste.map"), pasteError) && savedPaste.sectors().size() == 3,
+             "Saved map contains settled paste");
     shortcut(Qt::Key_V);
     editor.newMap();
-    require(!editor.hasFloatingPaste() && editor.document().sectors().empty(), "New map discards pending paste");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().empty(), "New map discards pending paste");
 
     MapDocument adjacent = source;
-    require(adjacent.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true),
-            "Create multiselection fixture");
+    QVERIFY2(adjacent.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true),
+             "Create multiselection fixture");
     const auto sectorSprite = adjacent.addSprite({256, 256});
     adjacent.setSpriteTexture(sectorSprite, 123);
     editor.recoverDocument(adjacent, {});
@@ -1498,7 +1593,8 @@ void testFloatingSectorPaste()
     editor.centerOn(1024, 512);
     click(editor, {512, 512});
     click(editor, {1536, 512}, Qt::ShiftModifier);
-    require(editor.scene()->selectedItems().size() == 2, "Select two sectors to copy");
+    // Select two sectors to copy
+    QCOMPARE(editor.scene()->selectedItems().size(), 2);
     shortcut(Qt::Key_C);
     shortcut(Qt::Key_V);
     const auto beforeKeyboardMove = editor.scene()->selectedItems().front()->pos();
@@ -1506,18 +1602,19 @@ void testFloatingSectorPaste()
     hover(editor, {2048, 2048});
     hover(editor, {2560, 2048});
     key(editor, Qt::Key_Return);
-    require(editor.hasFloatingPaste() && editor.document() == adjacent
-                && editor.scene()->selectedItems().front()->pos() != beforeKeyboardMove,
-            "Keyboard positioning leaves the copied group floating");
+    QVERIFY2(editor.hasFloatingPaste() && editor.document() == adjacent
+                 && editor.scene()->selectedItems().front()->pos() != beforeKeyboardMove,
+             "Keyboard positioning leaves the copied group floating");
     const auto groupCenter = editor.scene()->selectedItems().front()->sceneBoundingRect().center();
     click(editor, groupCenter, Qt::ShiftModifier);
-    require(!editor.hasFloatingPaste() && editor.document().sectors().size() == 4
-                && editor.document().sprites().size() == 2 && editor.undoStack()->count() == 1,
-            "Shift-deselect settles all copied sectors and their sprites together");
+    QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().size() == 4
+                 && editor.document().sprites().size() == 2 && editor.undoStack()->count() == 1,
+             "Shift-deselect settles all copied sectors and their sprites together");
     editor.undo();
-    require(editor.document() == adjacent, "Undo multisection paste restores source");
+    QVERIFY2(editor.document() == adjacent, "Undo multisection paste restores source");
     editor.redo();
-    require(editor.document().sectors().size() == 4, "Redo restores multisection paste");
+    // Redo restores multisection paste
+    QCOMPARE(editor.document().sectors().size(), 4);
 
     // A rejected commit must leave the pending fragment available for cancellation.
     MapDocument invalidSource = source;
@@ -1527,18 +1624,18 @@ void testFloatingSectorPaste()
     click(editor, {256, 768});
     shortcut(Qt::Key_C);
     shortcut(Qt::Key_V);
-    require(editor.hasFloatingPaste(), "Invalid fixture can be previewed before placement validation");
+    QVERIFY2(editor.hasFloatingPaste(), "Invalid fixture can be previewed before placement validation");
     editor.scene()->clearSelection();
     QApplication::processEvents();
-    require(editor.hasFloatingPaste() && editor.document() == invalidSource && editor.undoStack()->count() == 0,
-            "Rejected placement stays floating and creates no undo entry");
-    require(!editor.saveMap(pasteDirectory.filePath("invalid.map"), pasteError) && !pasteError.isEmpty()
-                && editor.hasFloatingPaste(),
-            "Save reports an invalid paste without discarding it");
+    QVERIFY2(editor.hasFloatingPaste() && editor.document() == invalidSource && editor.undoStack()->count() == 0,
+             "Rejected placement stays floating and creates no undo entry");
+    QVERIFY2(!editor.saveMap(pasteDirectory.filePath("invalid.map"), pasteError) && !pasteError.isEmpty()
+                 && editor.hasFloatingPaste(),
+             "Save reports an invalid paste without discarding it");
     key(editor, Qt::Key_Escape);
 }
 
-void testReferenceImageEditingAndPersistence()
+void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
 {
     MapEditor editor;
     prepareEditor(editor);
@@ -1549,44 +1646,48 @@ void testReferenceImageEditingAndPersistence()
     const auto imagePath = directory.filePath("guide.png");
     QImage image(400, 200, QImage::Format_ARGB32);
     image.fill(QColor(180, 80, 40));
-    require(image.save(imagePath), "Write reference PNG fixture");
+    QVERIFY2(image.save(imagePath), "Write reference PNG fixture");
     editor.recoverDocument(source, {});
     editor.setMode(MapEditor::Mode::Vertices);
     editor.centerOn(512, 512);
     QString error;
-    require(editor.loadReferenceImage(imagePath, error), "Load reference PNG");
-    require(editor.referenceImage() && editor.referenceImage()->locked && editor.document() == source
-                && editor.hasUnsavedChanges(),
-            "Image loads locked without changing map geometry");
+    QVERIFY2(editor.loadReferenceImage(imagePath, error), "Load reference PNG");
+    QVERIFY2(editor.referenceImage() && editor.referenceImage()->locked && editor.document() == source
+                 && editor.hasUnsavedChanges(),
+             "Image loads locked without changing map geometry");
     editor.undo();
-    require(!editor.referenceImage(), "Undo reference load");
+    QVERIFY2(!editor.referenceImage(), "Undo reference load");
     editor.redo();
-    require(editor.referenceImage().has_value(), "Redo reference load");
+    QVERIFY2(editor.referenceImage().has_value(), "Redo reference load");
     editor.showReferenceImageControls();
     auto *dialog = editor.findChild<QDialog *>("referenceImageDialog");
-    require(dialog, "Reference controls available");
+    QVERIFY2(dialog, "Reference controls available");
     const auto number = [&](const char *name) {
         auto *box = dialog->findChild<QDoubleSpinBox *>(name);
-        require(box, "Reference numeric control");
+        QVERIFY2(box, "Reference numeric control");
         return box;
     };
     auto *lock = dialog->findChild<QCheckBox *>("referenceLocked");
     auto *visible = dialog->findChild<QCheckBox *>("referenceVisible");
+    QVERIFY(lock);
+    QVERIFY(visible);
     number("referenceX")->setValue(0);
     number("referenceY")->setValue(0);
     number("referenceWidth")->setValue(1024);
-    require(editor.referenceImage()->size == QSizeF(1024, 512), "Numeric resize preserves image aspect ratio");
+    // Numeric resize preserves image aspect ratio
+    QCOMPARE(editor.referenceImage()->size, QSizeF(1024, 512));
     number("referenceRotation")->setValue(30);
-    require(editor.referenceImage()->rotation == 30, "Reference rotation control");
+    // Reference rotation control
+    QCOMPARE(editor.referenceImage()->rotation, 30);
     number("referenceRotation")->setValue(0);
     number("referenceOpacity")->setValue(35);
-    require(std::abs(editor.referenceImage()->opacity - 0.35) < 0.00001, "Reference opacity control");
+    QVERIFY2(std::abs(editor.referenceImage()->opacity - 0.35) < 0.00001, "Reference opacity control");
     visible->setChecked(false);
-    require(!editor.referenceImage()->visible, "Reference hide control");
+    QVERIFY2(!editor.referenceImage()->visible, "Reference hide control");
     visible->setChecked(true);
     click(editor, {0, 0});
-    require(editor.scene()->selectedItems().size() == 1 && editor.document() == source,
-            "Locked image permits selecting map geometry beneath it");
+    QVERIFY2(editor.scene()->selectedItems().size() == 1 && editor.document() == source,
+             "Locked image permits selecting map geometry beneath it");
     lock->setChecked(false);
     dialog->hide();
     const auto before = *editor.referenceImage();
@@ -1607,18 +1708,18 @@ void testReferenceImageEditingAndPersistence()
     };
     const auto count = editor.undoStack()->count();
     dragImage({512, 256}, {768, 512}, false);
-    require(editor.referenceImage()->position != before.position && editor.document() == source
-                && editor.undoStack()->count() == count + 1,
-            "Image drag is one undoable edit independent of geometry");
+    QVERIFY2(editor.referenceImage()->position != before.position && editor.document() == source
+                 && editor.undoStack()->count() == count + 1,
+             "Image drag is one undoable edit independent of geometry");
     editor.undo();
-    require(*editor.referenceImage() == before, "Undo image drag restores transform");
+    QVERIFY2(*editor.referenceImage() == before, "Undo image drag restores transform");
     dragImage({512, 256}, {768, 512}, true);
-    require(*editor.referenceImage() == before, "Escape cancels image drag");
+    QVERIFY2(*editor.referenceImage() == before, "Escape cancels image drag");
     dragImage({1024, 512}, {1536, 768}, false);
-    require(editor.referenceImage()->size.width() > 1024 && editor.referenceImage()->position == QPointF(0, 0)
-                && std::abs(editor.referenceImage()->size.width() / editor.referenceImage()->size.height() - 2)
-                       < 0.00001,
-            "Corner resizing preserves aspect and opposite anchor");
+    QVERIFY2(editor.referenceImage()->size.width() > 1024 && editor.referenceImage()->position == QPointF(0, 0)
+                 && std::abs(editor.referenceImage()->size.width() / editor.referenceImage()->size.height() - 2)
+                        < 0.00001,
+             "Corner resizing preserves aspect and opposite anchor");
     editor.undo();
     auto *calibrate = dialog->findChild<QPushButton *>("calibrateReferenceImage");
     calibrate->click();
@@ -1633,75 +1734,57 @@ void testReferenceImageEditingAndPersistence()
     timer.start(1);
     click(editor, {768, 256});
     timer.stop();
-    require(std::abs(editor.referenceImage()->size.width() - 2048) < 4 && editor.document() == source,
-            "Two-point calibration sets map scale without editing map geometry");
+    QVERIFY2(std::abs(editor.referenceImage()->size.width() - 2048) < 4 && editor.document() == source,
+             "Two-point calibration sets map scale without editing map geometry");
     editor.undo();
-    require(*editor.referenceImage() == before, "Undo calibration restores reference transform");
+    QVERIFY2(*editor.referenceImage() == before, "Undo calibration restores reference transform");
     lock->setChecked(true);
     const auto metadata = editor.referenceImageMetadata();
     const auto mapPath = directory.filePath("reference.map");
-    require(editor.saveMap(mapPath, error), "Save map and reference sidecar");
-    require(!editor.hasUnsavedChanges(), "Saved reference marks editor clean");
+    QVERIFY2(editor.saveMap(mapPath, error), "Save map and reference sidecar");
+    QVERIFY2(!editor.hasUnsavedChanges(), "Saved reference marks editor clean");
     QFile sidecar(mapPath + ".dukebuilder.json");
-    require(sidecar.open(QIODevice::ReadOnly), "Reference sidecar exists");
+    QVERIFY2(sidecar.open(QIODevice::ReadOnly), "Reference sidecar exists");
     const auto json = QJsonDocument::fromJson(sidecar.readAll()).object();
     sidecar.close();
-    require(json["referenceImage"].toObject()["file"].toString() == "guide.png", "Sidecar uses relative image paths");
+    // Sidecar uses relative image paths
+    QCOMPARE(json["referenceImage"].toObject()["file"].toString(), QStringLiteral("guide.png"));
     MapDocument plain;
-    require(plain.openMap(mapPath, error) && plain.sprites().size() == source.sprites().size(),
-            "Build map contains no reference sprite");
+    QVERIFY2(plain.openMap(mapPath, error) && plain.sprites().size() == source.sprites().size(),
+             "Build map contains no reference sprite");
     editor.newMap();
-    require(!editor.referenceImage(), "New map clears reference image");
-    require(editor.openMap(mapPath, error) && editor.referenceImageMetadata() == metadata
-                && !editor.referenceImage()->image.isNull() && !editor.hasUnsavedChanges(),
-            "Reopen restores image, transform and clean state");
-    require(!editor.loadReferenceImage(directory.filePath("missing.png"), error)
-                && editor.referenceImageMetadata() == metadata,
-            "Failed image replacement preserves reference");
+    QVERIFY2(!editor.referenceImage(), "New map clears reference image");
+    QVERIFY2(editor.openMap(mapPath, error) && editor.referenceImageMetadata() == metadata
+                 && !editor.referenceImage()->image.isNull() && !editor.hasUnsavedChanges(),
+             "Reopen restores image, transform and clean state");
+    QVERIFY2(!editor.loadReferenceImage(directory.filePath("missing.png"), error)
+                 && editor.referenceImageMetadata() == metadata,
+             "Failed image replacement preserves reference");
     // Missing external images retain placement and emit a useful warning.
-    require(QFile::rename(imagePath, directory.filePath("moved.png")), "Move image fixture");
+    QVERIFY2(QFile::rename(imagePath, directory.filePath("moved.png")), "Move image fixture");
     QString warning;
     editor.referenceImageWarning = [&](const QString &message) {
         warning = message;
     };
-    require(editor.openMap(mapPath, error) && !warning.isEmpty() && editor.referenceImage()->image.isNull()
-                && editor.referenceImageMetadata() == metadata,
-            "Missing image preserves metadata and reports warning");
-    require(editor.loadReferenceImage(directory.filePath("moved.png"), error)
-                && editor.referenceImage()->size == before.size,
-            "Relinking image preserves placement");
+    QVERIFY2(editor.openMap(mapPath, error) && !warning.isEmpty() && editor.referenceImage()->image.isNull()
+                 && editor.referenceImageMetadata() == metadata,
+             "Missing image preserves metadata and reports warning");
+    QVERIFY2(editor.loadReferenceImage(directory.filePath("moved.png"), error)
+                 && editor.referenceImage()->size == before.size,
+             "Relinking image preserves placement");
     editor.referenceImageWarning = {};
     dialog->findChild<QPushButton *>("removeReferenceImage")->click();
-    require(!editor.referenceImage(), "Remove reference image");
-    require(editor.saveMap(mapPath, error) && editor.openMap(mapPath, error) && !editor.referenceImage(),
-            "Removed reference stays removed after reopen");
+    QVERIFY2(!editor.referenceImage(), "Remove reference image");
+    QVERIFY2(editor.saveMap(mapPath, error) && editor.openMap(mapPath, error) && !editor.referenceImage(),
+             "Removed reference stays removed after reopen");
     dialog->close();
-}
-
 }
 
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    configureGuiTestPlatform();
-
-    testShapeDrawingAndAdjacentRectangles();
-    testGeometryModesAndPasteConnections();
-    testSceneIndexAndZoom();
-    testSpriteThumbnailCache();
-    testVertexRendering();
-    testPanningAndFreeformWallAttachment();
-    testCopyAndPasteSprites();
-    testSpritePlacementOnRaisedAndSlopedFloors();
-    testEditOverlappingSectors();
-    testEditLinkedTrorLayers();
-    testAxisConstraints();
-    testSelectionAndFloatingPasteTransforms();
-    testKeyboardMovement();
-    testMoveSelectedVertices();
-    testSpriteInsertionAndEditing();
-    testFloatingSectorPaste();
-    testReferenceImageEditingAndPersistence();
-
-    return EXIT_SUCCESS;
+    MapEditorDrawingTest tests;
+    return QTest::qExec(&tests, argc, argv);
 }
+
+#include "mapeditor_drawing_test.moc"
