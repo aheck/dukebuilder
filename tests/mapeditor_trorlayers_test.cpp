@@ -1,5 +1,5 @@
 #include "gui_test_logging.h"
-#include "mapeditor.h"
+#include "editor_fixture.h"
 
 #include <QApplication>
 #include <QMouseEvent>
@@ -29,19 +29,8 @@ private slots:
 
 void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
 {
-    MapEditor editor;
-    editor.resize(1000, 800);
-    editor.show();
-    editor.setZoomPercent(200);
-    const auto click = [&](QPointF point) {
-        const QPoint local = editor.mapFromScene(point);
-        const QPoint global = editor.viewport()->mapToGlobal(local);
-        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(editor.viewport(), &press);
-        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(editor.viewport(), &release);
-    };
-
+    EditorFixture ui;
+    auto &editor = ui.editor;
     MapDocument layersMap;
     QString error;
     QVERIFY2(layersMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "TROR upper room");
@@ -59,7 +48,7 @@ void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
     editor.setMode(MapEditor::Mode::Sectors);
     QVERIFY2(editor.setEditingScope(std::set<MapDocument::SectorId>{0}), "Layer panel upper scope");
     editor.centerOn(512, 512);
-    click({512, 512});
+    ui.click({512, 512});
     auto layers = editor.trorLayers();
     // Rows follow the TROR connection from the upper room to the lower room.
     QCOMPARE(layers.size(), 2u);
@@ -76,7 +65,7 @@ void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
     QCOMPARE(editor.undoStack()->count(), 0);
     QCOMPARE(editor.mapToScene(editor.viewport()->rect().center()), camera);
     editor.setMode(MapEditor::Mode::Vertices);
-    click({0, 0});
+    ui.click({0, 0});
     // Layer list persists when selecting a vertex
     QCOMPARE(editor.trorLayers().size(), 2);
     editor.clearEditingScope();
@@ -85,7 +74,7 @@ void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
              "Show all preserves stack context and clears isolated layer");
     editor.setMode(MapEditor::Mode::Sectors);
     editor.centerOn(4608, 512);
-    click({4608, 512});
+    ui.click({4608, 512});
     QVERIFY2(editor.trorLayers().empty(), "Selecting unrelated geometry hides layer list");
     editor.newMap();
     QVERIFY2(editor.trorLayers().empty(), "New map resets layer context");
@@ -93,10 +82,8 @@ void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
 
 void MapEditorTrorLayersTest::testBranchedTrorLayerGrouping()
 {
-    MapEditor editor;
-    editor.resize(1000, 800);
-    editor.show();
-    editor.setZoomPercent(200);
+    EditorFixture ui;
+    auto &editor = ui.editor;
 
     QString error;
     MapDocument branched;

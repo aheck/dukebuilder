@@ -12,6 +12,7 @@
 #define QTEST_THROW_ON_FAIL
 #include <QtTest/QTest>
 
+namespace {
 static QByteArray read(const QString &name)
 {
     QFile file(name);
@@ -27,23 +28,42 @@ static MapDocument room()
     return d;
 }
 
-static void roundTrip(const MapDocument &d, const QString &path, int version)
-{
-    QString error;
-    QVERIFY2(withBuildMap(d, error,
-                          [&](DukeMapFile &m, QString &) {
-                              QCOMPARE(m.mapversion, version);
-                              QVERIFY2(duke_map_file_validate_tror(&m), m.last_error);
-                              return true;
-                          }),
-             qPrintable(error));
-    QVERIFY2(saveBuildMap(d, path, error), qPrintable(error));
-    auto bytes = read(path);
-    MapDocument loaded;
-    QVERIFY2(loaded.openMap(path, error), qPrintable(error));
-    QVERIFY2(loaded.validateTror(error), qPrintable(error));
-    QVERIFY2(saveBuildMap(loaded, path, error), qPrintable(error));
-    QCOMPARE(read(path), bytes);
+struct TrorFixture {
+    QTemporaryDir directory;
+    const QString path = directory.filePath("tror.map");
+
+    TrorFixture()
+    {
+        QVERIFY(directory.isValid());
+    }
+
+    static MapDocument linkedRooms()
+    {
+        auto document = room();
+        QString error;
+        QVERIFY2(document.extendTror(0, true, 8192, error) == 1, qPrintable(error));
+        return document;
+    }
+
+    void roundTrip(const MapDocument &d, int version) const
+    {
+        QString error;
+        QVERIFY2(withBuildMap(d, error,
+                              [&](DukeMapFile &m, QString &) {
+                                  QCOMPARE(m.mapversion, version);
+                                  QVERIFY2(duke_map_file_validate_tror(&m), m.last_error);
+                                  return true;
+                              }),
+                 qPrintable(error));
+        QVERIFY2(saveBuildMap(d, path, error), qPrintable(error));
+        auto bytes = read(path);
+        MapDocument loaded;
+        QVERIFY2(loaded.openMap(path, error), qPrintable(error));
+        QVERIFY2(loaded.validateTror(error), qPrintable(error));
+        QVERIFY2(saveBuildMap(loaded, path, error), qPrintable(error));
+        QCOMPARE(read(path), bytes);
+    }
+};
 }
 
 class TrorTest : public QObject {
@@ -67,19 +87,16 @@ private slots:
 
 void TrorTest::testTransformLinkedRooms()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
-    auto transformed = room();
-    QVERIFY2(transformed.extendTror(0, true, 8192, error) == 1, qPrintable(error));
+    auto transformed = TrorFixture::linkedRooms();
     const auto original = transformed;
     MapDocument::TransformSelection targets;
     targets.sectors = {0, 1};
     QVERIFY2(transformed.transformSelection(targets, {512, 512}, 90, false, error), qPrintable(error));
     QVERIFY2(transformed.validateTror(error), qPrintable(error));
     QVERIFY2(transformed.transformSelection(targets, {512, 512}, 0, true, error), qPrintable(error));
-    roundTrip(transformed, path, 9);
+    fixture.roundTrip(transformed, 9);
     QVERIFY2(transformed.transformSelection(targets, {512, 512}, 0, true, error), qPrintable(error));
     QVERIFY2(transformed.transformSelection(targets, {512, 512}, -90, false, error), qPrintable(error));
     QVERIFY2(transformed == original, "TROR transforms restore explicit side links");
@@ -90,12 +107,9 @@ void TrorTest::testTransformLinkedRooms()
 
 void TrorTest::testCopyLinkedRooms()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
-    auto original = room();
-    QVERIFY2(original.extendTror(0, true, 8192, error) == 1, qPrintable(error));
+    auto original = TrorFixture::linkedRooms();
     MapDocument fragment;
     QVERIFY2(original.copySectors({0, 1}, fragment, error), qPrintable(error));
     QVERIFY2(fragment.validateTror(error), qPrintable(error));
@@ -103,23 +117,22 @@ void TrorTest::testCopyLinkedRooms()
     QVERIFY2(connectedMode.pasteSectors(fragment, {4096, 0}, error, true), qPrintable(error));
     QVERIFY2(connectedMode.sectors()[0] == original.sectors()[0] && connectedMode.sectors()[1] == original.sectors()[1],
              "Connect paste away from boundaries preserves existing TROR sector identities");
-    roundTrip(connectedMode, path, 9);
+    fixture.roundTrip(connectedMode, 9);
     QVERIFY2(original.pasteSectors(fragment, {4096, 0}, error), qPrintable(error));
     QVERIFY2(original.sectors()[2].floorBunch == original.sectors()[3].ceilingBunch
                  && original.sectors()[2].floorBunch != original.sectors()[0].floorBunch,
              "Pasted TROR connections use a fresh bunch");
-    roundTrip(original, path, 9);
+    fixture.roundTrip(original, 9);
     QVERIFY2(original.copySectors({0}, fragment, error), qPrintable(error));
     QVERIFY2(!fragment.hasTror(), "A partial TROR copy detaches external connections");
     QVERIFY2(original.pasteSectors(fragment, {8192, 0}, error), qPrintable(error));
-    roundTrip(original, path, 9);
+    fixture.roundTrip(original, 9);
 }
 
 void TrorTest::testPreviewInvertedRoom()
 {
     QString error;
-    auto inverted = room();
-    QVERIFY2(inverted.extendTror(0, true, 8192, error) == 1, qPrintable(error));
+    auto inverted = TrorFixture::linkedRooms();
     auto sector = inverted.sectors()[0];
     sector.ceilingz = sector.floorz + 1024;
     inverted.setSector(0, sector);
@@ -157,9 +170,7 @@ void TrorTest::testPreviewInvertedRoom()
 
 void TrorTest::testTutorialLayers()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
     // Reproduce the beginner tutorial: two visible rooms, three sectors.
     MapDocument tutorial;
@@ -178,24 +189,21 @@ void TrorTest::testTutorialLayers()
     QVERIFY2(tutorial.layerSectors(1) == std::set<MapDocument::SectorId>({0, 1})
                  && tutorial.layerSectors(2) == std::set<MapDocument::SectorId>({2}),
              "Tutorial layer navigation");
-    roundTrip(tutorial, path, 9);
+    fixture.roundTrip(tutorial, 9);
 }
 
 void TrorTest::testEditAndReconnectLinkedRooms()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
-    auto d = room();
-    QVERIFY2(d.extendTror(0, true, 8192, error) == 1, qPrintable(error));
+    auto d = TrorFixture::linkedRooms();
     QVERIFY2(d.hasTror() && d.sectors()[0].floorBunch == 0 && d.sectors()[1].ceilingBunch == 0,
              "Explicit bunch ownership");
     QCOMPARE(d.playerStart().sectorId, 0);
     QVERIFY2(d.layerSectors(0) == std::set<MapDocument::SectorId>{0}, "Layers do not traverse vertical connections");
     QVERIFY2(d.verticalNeighbors(0, true) == std::set<MapDocument::SectorId>{1}, "Navigate down");
     QVERIFY2(d.verticalNeighbors(1, false) == std::set<MapDocument::SectorId>{0}, "Navigate up");
-    roundTrip(d, path, 9);
+    fixture.roundTrip(d, 9);
     auto preview = d;
     QVERIFY2(placePreviewCamera(preview, {512, 512}, error, std::set<MapDocument::SectorId>{1}), qPrintable(error));
     QVERIFY2(preview.playerStart().sectorId == 1 && preview.playerStart().z > 0, "3D starts in isolated lower layer");
@@ -213,7 +221,7 @@ void TrorTest::testEditAndReconnectLinkedRooms()
         QCOMPARE(s.walls.size(), 5);
     }
     QVERIFY2(d.validateTror(error), qPrintable(error));
-    roundTrip(d, path, 9);
+    fixture.roundTrip(d, 9);
     d.setSectorFloorZ(0, 1024);
     QVERIFY2(d.sectors()[1].ceilingz == 1024 && d.sectors()[2].ceilingz == 8192,
              "Height change affects just its bunch");
@@ -228,7 +236,7 @@ void TrorTest::testEditAndReconnectLinkedRooms()
     values.floorshade = 17;
     d.setSector(0, values);
     QVERIFY2(d.sectors()[1].ceilingTexture == 0 && d.sectors()[1].ceilingshade == 0, "Materials do not propagate");
-    roundTrip(d, path, 9);
+    fixture.roundTrip(d, 9);
     RecoverySnapshot snapshot;
     snapshot.document = d;
     RecoverySnapshot decoded;
@@ -251,7 +259,7 @@ void TrorTest::testEditAndReconnectLinkedRooms()
     for (std::size_t i = 0; i < d.walls().size(); ++i) {
         QVERIFY2(unrelated.walls()[i] == d.walls()[i], "Unrelated drawing preserves TROR wall links");
     }
-    roundTrip(unrelated, path, 9);
+    fixture.roundTrip(unrelated, 9);
     auto invalid = d;
     values = invalid.sectors()[0];
     values.floorxpanning = 4;
@@ -268,31 +276,27 @@ void TrorTest::testEditAndReconnectLinkedRooms()
     QVERIFY2(d.disconnectTror(0, true, error), qPrintable(error));
     QVERIFY2(!d.sectors()[0].floorBunch && !d.sectors()[1].ceilingBunch && d.hasTror(), "Disconnect one whole bunch");
     QVERIFY2(d.disconnectTror(1, true, error) && !d.hasTror(), qPrintable(error));
-    roundTrip(d, path, 7);
+    fixture.roundTrip(d, 7);
 
     // Existing compatible sectors can be reconnected without changing geometry.
     QVERIFY2(d.connectTror(0, 1, error), qPrintable(error));
     QVERIFY2(d.validateTror(error), qPrintable(error));
-    roundTrip(d, path, 9);
+    fixture.roundTrip(d, 9);
 }
 
 void TrorTest::testExtendCeiling()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
     auto above = room();
     QVERIFY2(above.extendTror(0, false, 16384, error) == 1, qPrintable(error));
     QVERIFY2(above.sectors()[1].floorz == -8192 && above.sectors()[1].ceilingz == -24576, "Extend ceiling upward");
-    roundTrip(above, path, 9);
+    fixture.roundTrip(above, 9);
 }
 
 void TrorTest::testSplitReversePortal()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
     // A reverse side on an ordinary red wall connects to a forward TROR side.
     auto portal = room();
@@ -311,21 +315,19 @@ void TrorTest::testSplitReversePortal()
     QVERIFY2(reversedSplit, "Reverse-side fixture exercised");
     QVERIFY2(portal.validateTror(error), qPrintable(error));
     QCOMPARE(portal.sectors()[0].walls.size(), 5);
-    roundTrip(portal, path, 9);
+    fixture.roundTrip(portal, 9);
 }
 
 void TrorTest::testExtendRoomWithHole()
 {
-    QTemporaryDir dir;
-    QVERIFY2(dir.isValid(), "Temporary directory");
-    const auto path = dir.filePath("tror.map");
+    TrorFixture fixture;
     QString error;
     auto hole = room();
     QVERIFY2(hole.addPolyline({{256, 256}, {768, 256}, {768, 768}, {256, 768}}, true), "Inner room");
     hole.setPlayerStartPosition({128, 128});
     QVERIFY2(hole.extendTror(0, true, 8192, error).has_value(), qPrintable(error));
     QCOMPARE(hole.sectors().back().loopStarts.size(), 2);
-    roundTrip(hole, path, 9);
+    fixture.roundTrip(hole, 9);
 }
 
 void TrorTest::testImportMap_data()
@@ -340,13 +342,11 @@ void TrorTest::testImportMap_data()
 void TrorTest::testImportMap()
 {
     QFETCH(QString, filename);
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
+    TrorFixture fixture;
     QString error;
     if (filename.isEmpty()) {
-        filename = directory.filePath("input.map");
-        auto source = room();
-        QVERIFY2(source.extendTror(0, true, 8192, error).has_value(), qPrintable(error));
+        filename = fixture.directory.filePath("input.map");
+        auto source = TrorFixture::linkedRooms();
 
         QVERIFY2(saveBuildMap(source, filename, error), qPrintable(error));
     }
@@ -361,7 +361,7 @@ void TrorTest::testImportMap()
                  },
                  BuildMapValidation::Preview),
              qPrintable(error));
-    roundTrip(imported, directory.filePath("copy.map"), 9);
+    fixture.roundTrip(imported, 9);
 }
 
 int main(int argc, char **argv)

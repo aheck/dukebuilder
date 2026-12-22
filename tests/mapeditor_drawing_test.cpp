@@ -1,5 +1,5 @@
 #include "gui_test_logging.h"
-#include "mapeditor.h"
+#include "editor_fixture.h"
 #include "mapsave.h"
 
 #include <QApplication>
@@ -37,14 +37,6 @@ Q_IMPORT_PLUGIN(QMinimalIntegrationPlugin)
 #endif
 
 namespace {
-
-void prepareEditor(MapEditor &editor)
-{
-    editor.resize(1000, 800);
-    editor.show();
-    editor.setZoomPercent(200);
-}
-
 MapDocument createSourceRoom()
 {
     MapDocument source;
@@ -53,54 +45,6 @@ MapDocument createSourceRoom()
     source.setSectorFloorZ(0, -2048);
     source.setSectorCeilingZ(0, -16384);
     return source;
-}
-
-void click(MapEditor &editor, QPointF point, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
-{
-    const QPoint local = editor.mapFromScene(point);
-    const QPoint global = editor.viewport()->mapToGlobal(local);
-    QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, modifiers);
-    QApplication::sendEvent(editor.viewport(), &press);
-    QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, modifiers);
-    QApplication::sendEvent(editor.viewport(), &release);
-}
-
-void rightClick(MapEditor &editor, QPointF point)
-{
-    const QPoint local = editor.mapFromScene(point);
-    const QPoint global = editor.viewport()->mapToGlobal(local);
-    QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::RightButton, Qt::RightButton, Qt::NoModifier);
-    QApplication::sendEvent(editor.viewport(), &press);
-    QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::RightButton, Qt::NoButton, Qt::NoModifier);
-    QApplication::sendEvent(editor.viewport(), &release);
-}
-
-void drag(MapEditor &editor, QPointF from, QPointF to)
-{
-    const QPoint start = editor.mapFromScene(from), end = editor.mapFromScene(to);
-    QMouseEvent press(QEvent::MouseButtonPress, start, editor.viewport()->mapToGlobal(start), Qt::RightButton,
-                      Qt::RightButton, Qt::NoModifier);
-    QApplication::sendEvent(editor.viewport(), &press);
-    QMouseEvent move(QEvent::MouseMove, end, editor.viewport()->mapToGlobal(end), Qt::NoButton, Qt::RightButton,
-                     Qt::NoModifier);
-    QApplication::sendEvent(editor.viewport(), &move);
-    QMouseEvent release(QEvent::MouseButtonRelease, end, editor.viewport()->mapToGlobal(end), Qt::RightButton,
-                        Qt::NoButton, Qt::NoModifier);
-    QApplication::sendEvent(editor.viewport(), &release);
-}
-
-void hover(MapEditor &editor, QPointF point, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
-{
-    const QPoint local = editor.mapFromScene(point);
-    QMouseEvent event(QEvent::MouseMove, local, editor.viewport()->mapToGlobal(local), Qt::NoButton, Qt::NoButton,
-                      modifiers);
-    QApplication::sendEvent(editor.viewport(), &event);
-}
-
-void key(MapEditor &editor, int code)
-{
-    QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
-    QApplication::sendEvent(&editor, &event);
 }
 }
 
@@ -135,8 +79,8 @@ private slots:
 
 void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
 {
-    MapEditor editor;
-    prepareEditor(editor);
+    EditorFixture ui;
+    auto &editor = ui.editor;
 
     // Shape tools preview without changing the map, then commit one undo step.
     editor.centerOn(0, 0);
@@ -146,14 +90,14 @@ void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
         editor.newMap();
         editor.setDrawTool(tool);
         editor.setShapeSides(tool == MapEditor::DrawTool::Circle ? 16 : 5);
-        click(editor, {0, 0});
+        ui.click({0, 0});
         QVERIFY2(editor.document().sectors().empty() && !editor.drawingPoints().empty(),
                  "Shape anchor only starts a preview");
         QVERIFY2(!editor.canAutosave(), "Do not recover a shape anchor as a freeform drawing");
-        click(editor, {0, 0});
+        ui.click({0, 0});
         QVERIFY2(editor.document().sectors().empty() && !editor.drawingPoints().empty(),
                  "Degenerate shape remains adjustable");
-        click(editor, {1024, 1024});
+        ui.click({1024, 1024});
         QVERIFY2(editor.document().sectors().size() == 1 && editor.drawingPoints().empty(),
                  "Second shape click creates a sector");
         const auto count = tool == MapEditor::DrawTool::Rectangle ? 4u : tool == MapEditor::DrawTool::Circle ? 16u : 5u;
@@ -166,7 +110,7 @@ void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
         editor.redo();
         // Redo restores the complete shape
         QCOMPARE(editor.document().walls().size(), count);
-        click(editor, {-2048, -2048});
+        ui.click({-2048, -2048});
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(&editor, &escape);
         QVERIFY2(editor.drawingPoints().empty() && editor.document().walls().size() == count,
@@ -178,8 +122,8 @@ void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
     editor.setDrawTool(MapEditor::DrawTool::Rectangle);
     auto *gridScene = static_cast<MapScene *>(editor.scene());
     gridScene->setGridAngle(0.4);
-    click(editor, {0, 0});
-    click(editor, gridScene->fromGrid({1024, 512}), Qt::ShiftModifier);
+    ui.click({0, 0});
+    ui.click(gridScene->fromGrid({1024, 512}), Qt::ShiftModifier);
     // Rotated square is created
     QCOMPARE(editor.document().walls().size(), 4);
     const auto &square = editor.document().vertices();
@@ -190,10 +134,10 @@ void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
              "Shift rectangle keeps equal perpendicular sides on rotated grid");
     gridScene->setGridAngle(0);
     editor.newMap();
-    click(editor, {0, 0});
-    click(editor, {1024, 1024});
-    click(editor, {1024, 0});
-    click(editor, {2048, 1024});
+    ui.click({0, 0});
+    ui.click({1024, 1024});
+    ui.click({1024, 0});
+    ui.click({2048, 1024});
     // Rectangle attaches to neighboring sector
     QCOMPARE(editor.document().sectors().size(), 2);
     QVERIFY2(std::count_if(editor.document().walls().begin(), editor.document().walls().end(),
@@ -210,19 +154,10 @@ void MapEditorDrawingTest::testGeometryModesAndPasteConnections()
 {
     const auto source = createSourceRoom();
 
-    MapEditor modes;
-    modes.resize(1000, 800);
-    modes.show();
+    EditorFixture ui;
+    auto &modes = ui.editor;
     // Connect is the default
     QCOMPARE(modes.geometryMode(), MapEditor::GeometryMode::Connect);
-    const auto clickMode = [&](QPointF point) {
-        const auto local = modes.mapFromScene(point);
-        const auto global = modes.viewport()->mapToGlobal(local);
-        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(modes.viewport(), &press);
-        QApplication::sendEvent(modes.viewport(), &release);
-    };
     for (auto tool : {MapEditor::DrawTool::Freeform, MapEditor::DrawTool::Rectangle, MapEditor::DrawTool::Circle,
                       MapEditor::DrawTool::Polygon}) {
         modes.recoverDocument(source, {});
@@ -233,14 +168,14 @@ void MapEditorDrawingTest::testGeometryModesAndPasteConnections()
         modes.centerOn(512, 512);
         QApplication::processEvents();
         if (tool == MapEditor::DrawTool::Freeform) {
-            clickMode({0, 0});
-            clickMode({1024, 0});
-            clickMode({1024, 1024});
-            clickMode({0, 1024});
-            clickMode({0, 0});
+            ui.click({0, 0});
+            ui.click({1024, 0});
+            ui.click({1024, 1024});
+            ui.click({0, 1024});
+            ui.click({0, 0});
         } else {
-            clickMode({512, 512});
-            clickMode({768, 768});
+            ui.click({512, 512});
+            ui.click({768, 768});
         }
         QVERIFY2(modes.document().sectors().size() == 2 && modes.document().sectors()[0] == source.sectors()[0],
                  "Every drawing tool leaves existing sectors intact in Independent mode");
@@ -251,8 +186,8 @@ void MapEditorDrawingTest::testGeometryModesAndPasteConnections()
     }
     modes.setDrawTool(MapEditor::DrawTool::Rectangle);
     modes.setGeometryMode(MapEditor::GeometryMode::Connect);
-    clickMode({1024, 0});
-    clickMode({2048, 1024});
+    ui.click({1024, 0});
+    ui.click({2048, 1024});
     QVERIFY2(std::count_if(modes.document().walls().begin(), modes.document().walls().end(),
                            [](const auto &w) {
                                return w.isTwoSided();
@@ -326,7 +261,7 @@ void MapEditorDrawingTest::testGeometryModesAndPasteConnections()
     modes.centerOn(512, 512);
     QApplication::processEvents();
     chooserTimer.start(1);
-    clickMode({512, 512});
+    ui.click({512, 512});
     chooserTimer.stop();
     QVERIFY2(actionAvailable, "Overlap chooser offers sector actions");
     QVERIFY2(previewed && !sectorItem(2)->isVisible() && sectorItem(0)->isVisible(),
@@ -531,13 +466,11 @@ void MapEditorDrawingTest::testVertexRendering()
 
 void MapEditorDrawingTest::testPanningAndFreeformWallAttachment()
 {
-    MapEditor editor;
-    prepareEditor(editor);
+    EditorFixture ui;
+    auto &editor = ui.editor;
     const auto source = createSourceRoom();
 
-    editor.recoverDocument(source, {});
-    editor.setMode(MapEditor::Mode::Draw);
-    editor.centerOn(768, 512);
+    ui.loadRoom(source, MapEditor::Mode::Draw, {768, 512});
     QApplication::processEvents();
 
     // Panning must not place drawing points or change map history.
@@ -578,12 +511,12 @@ void MapEditorDrawingTest::testPanningAndFreeformWallAttachment()
     QApplication::sendEvent(&editor, &focusOut);
     editor.centerOn(768, 512);
 
-    click(editor, {1024, 256});
-    click(editor, {1536, 256});
-    click(editor, {1536, 768});
+    ui.click({1024, 256});
+    ui.click({1536, 256});
+    ui.click({1536, 768});
     QVERIFY2(editor.document() == source && editor.drawingPoints().size() == 3,
              "Drawing preview does not change the existing wall");
-    click(editor, {1024, 768});
+    ui.click({1024, 768});
     QVERIFY2(editor.drawingPoints().empty() && editor.document().sectors().size() == 2,
              "Clicking back on the wall completes the room without retracing or Enter");
     // No overlapping closing wall
@@ -620,8 +553,8 @@ void MapEditorDrawingTest::testPanningAndFreeformWallAttachment()
              "Saved map retains one shared portal rather than two solid walls");
 
     editor.undo();
-    click(editor, {1024, 256});
-    click(editor, {1536, 256});
+    ui.click({1024, 256});
+    ui.click({1536, 256});
     QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QApplication::sendEvent(&editor, &cancel);
     QVERIFY2(editor.drawingPoints().empty() && editor.document() == source,
@@ -630,8 +563,8 @@ void MapEditorDrawingTest::testPanningAndFreeformWallAttachment()
 
 void MapEditorDrawingTest::testCopyAndPasteSprites()
 {
-    MapEditor editor;
-    prepareEditor(editor);
+    EditorFixture ui;
+    auto &editor = ui.editor;
 
     MapDocument spriteMap;
     QVERIFY2(spriteMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create sprite-copy test room");
@@ -653,8 +586,8 @@ void MapEditorDrawingTest::testCopyAndPasteSprites()
     spriteMap.setSprite(secondId, secondSprite);
     editor.recoverDocument(spriteMap, {});
     editor.setMode(MapEditor::Mode::Sprites);
-    click(editor, firstSprite.position);
-    click(editor, secondSprite.position, Qt::ShiftModifier);
+    ui.click(firstSprite.position);
+    ui.click(secondSprite.position, Qt::ShiftModifier);
     QKeyEvent copy(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
     QApplication::sendEvent(&editor, &copy);
     QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
@@ -679,8 +612,8 @@ void MapEditorDrawingTest::testCopyAndPasteSprites()
 
 void MapEditorDrawingTest::testSpritePlacementOnRaisedAndSlopedFloors()
 {
-    MapEditor editor;
-    prepareEditor(editor);
+    EditorFixture ui;
+    auto &editor = ui.editor;
 
     MapDocument raisedFloorMap;
     QVERIFY2(raisedFloorMap.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true),
@@ -690,7 +623,7 @@ void MapEditorDrawingTest::testSpritePlacementOnRaisedAndSlopedFloors()
     raisedFloorMap.setSector(0, raisedFloor);
     editor.recoverDocument(raisedFloorMap, {});
     editor.setMode(MapEditor::Mode::Sprites);
-    rightClick(editor, {512, 512});
+    ui.rightClick({512, 512});
     QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].z == -2048
                  && editor.document().sprites()[0].sectorId == 0,
              "New sprites inherit the flat floor height and sector at their placement point");
@@ -700,15 +633,15 @@ void MapEditorDrawingTest::testSpritePlacementOnRaisedAndSlopedFloors()
     raisedFloorMap.setSector(0, raisedFloor);
     editor.recoverDocument(raisedFloorMap, {});
     editor.setMode(MapEditor::Mode::Sprites);
-    rightClick(editor, {512, 512});
+    ui.rightClick({512, 512});
     QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].z == -1536,
              "New sprites follow the local height of a sloped floor");
 }
 
 void MapEditorDrawingTest::testEditOverlappingSectors()
 {
-    MapEditor editor;
-    prepareEditor(editor);
+    EditorFixture ui;
+    auto &editor = ui.editor;
     QString error;
     const auto source = createSourceRoom();
 
@@ -753,14 +686,14 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
         QVERIFY2(index < 0 || choiceAvailable, "Target choice exists");
     };
     choose(-1, [&] {
-        click(editor, {512, 0});
+        ui.click({512, 0});
     });
     QVERIFY2(editor.document() == stacked && editor.drawingPoints().empty(),
              "Cancelled target chooser changes nothing");
     choose(0, [&] {
-        click(editor, {512, 0});
+        ui.click({512, 0});
     });
-    click(editor, {512, 1024});
+    ui.click({512, 1024});
     QVERIFY2(editor.document().sectors().size() == 3 && editor.document().sectors()[1] == stacked.sectors()[1],
              "Scoped UI drawing splits lower room only");
     for (auto w : stacked.sectors()[1].walls) {
@@ -803,10 +736,10 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
     QCOMPARE(fieldCount, 2);
     QVERIFY2(heightPrompted && editor.document() == stacked && editor.undoStack()->count() == 0,
              "Height filtering is view state, not a map edit");
-    click(editor, {0, 0});
+    ui.click({0, 0});
     // Scope makes coincident vertex selection unambiguous
     QCOMPARE(editor.scene()->selectedItems().size(), 1);
-    drag(editor, {0, 0}, {-256, 0});
+    ui.drag({0, 0}, {-256, 0});
     QVERIFY2(editor.document().sectors()[0] == stacked.sectors()[0], "Dragging upper geometry keeps lower boundary");
     for (auto v : stacked.sectors()[0].vertices) {
         QVERIFY2(editor.document().vertices()[v] == stacked.vertices()[v],
@@ -816,13 +749,13 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
     editor.undo();
     QVERIFY2(editor.document() == stacked, "Vertex move undo restores map");
     QVERIFY2(editor.setEditingScope(std::set<MapDocument::SectorId>{1}), "Restore upper editing scope");
-    click(editor, {0, 0});
-    drag(editor, {0, 0}, {1024, 1024});
+    ui.click({0, 0});
+    ui.drag({0, 0}, {1024, 1024});
     QVERIFY2(editor.document() == stacked, "Invalid collapsing drag is rolled back instead of deleting geometry");
     editor.recoverDocument(stacked, {});
     editor.setMode(MapEditor::Mode::Sprites);
     choose(1, [&] {
-        rightClick(editor, {768, 768});
+        ui.rightClick({768, 768});
     });
     QVERIFY2(editor.document().sprites().size() == 1 && editor.document().sprites()[0].sectorId == 1
                  && editor.document().sprites()[0].z == -24576,
@@ -832,8 +765,8 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
 
 void MapEditorDrawingTest::testEditLinkedTrorLayers()
 {
-    MapEditor editor;
-    prepareEditor(editor);
+    EditorFixture ui;
+    auto &editor = ui.editor;
     QString error;
     const auto source = createSourceRoom();
 
@@ -844,8 +777,8 @@ void MapEditorDrawingTest::testEditLinkedTrorLayers()
     editor.setMode(MapEditor::Mode::Vertices);
     QVERIFY2(editor.setEditingScope(std::set<MapDocument::SectorId>{0}), "Isolate linked upper room");
     editor.centerOn(512, 512);
-    click(editor, {0, 0});
-    drag(editor, {0, 0}, {-256, 0});
+    ui.click({0, 0});
+    ui.drag({0, 0}, {-256, 0});
     for (const auto &s : editor.document().sectors()) {
         // Drag follows link into hidden layer
         QCOMPARE(editor.document().vertices()[s.vertices[0]].position, QPointF(-256, 0));
@@ -910,9 +843,8 @@ void MapEditorDrawingTest::testEditLinkedTrorLayers()
 
 void MapEditorDrawingTest::testAxisConstraints()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
     auto *gridScene = static_cast<MapScene *>(editor.scene());
 
     MapDocument fixture;
@@ -940,7 +872,7 @@ void MapEditorDrawingTest::testAxisConstraints()
             editor.clearEditingScope();
             editor.setMode(mode);
             editor.centerOn(512, 512);
-            click(editor, grab);
+            ui.click(grab);
             const auto original = position();
             if (drag) {
                 const auto local = editor.mapFromScene(grab);
@@ -950,26 +882,26 @@ void MapEditorDrawingTest::testAxisConstraints()
             } else {
                 editor.moveSelection();
             }
-            hover(editor, grab);
-            key(editor, Qt::Key_X);
-            hover(editor, grab + QPointF(-256, -256));
+            ui.hover(grab);
+            ui.key(Qt::Key_X);
+            ui.hover(grab + QPointF(-256, -256));
             QVERIFY2(position() == original + QPointF(-256, 0), "Axis X fixes Y for every movable object");
-            key(editor, Qt::Key_Y);
+            ui.key(Qt::Key_Y);
             QVERIFY2(position() == original + QPointF(0, -256), "Switch axis recomputes from original without drift");
-            key(editor, Qt::Key_Y);
+            ui.key(Qt::Key_Y);
             const auto freeDelta = drag && kind != 0
                                        ? editor.mapToScene(editor.mapFromScene(grab + QPointF(-256, -256)))
                                              - editor.mapToScene(editor.mapFromScene(grab))
                                        : QPointF(-256, -256);
             QVERIFY2(position() == original + freeDelta, "Repeat axis key restores free movement");
-            key(editor, Qt::Key_X);
+            ui.key(Qt::Key_X);
             if (drag) {
                 const auto local = editor.mapFromScene(grab + QPointF(-256, -256));
                 QMouseEvent release(QEvent::MouseButtonRelease, local, editor.viewport()->mapToGlobal(local),
                                     Qt::RightButton, Qt::NoButton, Qt::NoModifier);
                 QApplication::sendEvent(editor.viewport(), &release);
             } else {
-                key(editor, Qt::Key_Return);
+                ui.key(Qt::Key_Return);
             }
             QVERIFY2(position() == original + QPointF(-256, 0) && editor.undoStack()->count() == 1,
                      "Constrained movement commits one undo transaction");
@@ -988,8 +920,8 @@ void MapEditorDrawingTest::testAxisConstraints()
         editor.setMode(mode);
         editor.centerOn(512, 512);
         const auto grab = mode == MapEditor::Mode::Vertices ? QPointF(0, 0) : QPointF(512, 0);
-        click(editor, grab);
-        click(editor, mode == MapEditor::Mode::Vertices ? QPointF(1024, 0) : QPointF(512, 1024), Qt::ShiftModifier);
+        ui.click(grab);
+        ui.click(mode == MapEditor::Mode::Vertices ? QPointF(1024, 0) : QPointF(512, 1024), Qt::ShiftModifier);
         // Select multiple objects for focused right drag
         QCOMPARE(editor.scene()->selectedItems().size(), 2);
         QDoubleSpinBox property(editor.viewport());
@@ -1016,13 +948,13 @@ void MapEditorDrawingTest::testAxisConstraints()
         QVERIFY2(editor.hasFocus(), "Right drag transfers keyboard focus to editor");
         QKeyEvent x(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier);
         QApplication::sendEvent(QApplication::focusWidget(), &x);
-        hover(editor, grab + QPointF(-256, -256));
+        ui.hover(grab + QPointF(-256, -256));
         QVERIFY2(editor.document().vertices()[0].position == QPointF(-256, 0)
                      && editor.document().vertices()[1].position == QPointF(768, 0),
                  "Focused right-drag X constrains all selected endpoints");
         QKeyEvent y(QEvent::KeyPress, Qt::Key_Y, Qt::AltModifier);
         QApplication::sendEvent(QApplication::focusWidget(), &y);
-        hover(editor, grab + QPointF(-128, -128), Qt::AltModifier);
+        ui.hover(grab + QPointF(-128, -128), Qt::AltModifier);
         QVERIFY2(editor.document().vertices()[0].position.x() == 0
                      && editor.document().vertices()[1].position.x() == 1024,
                  "Switching axis while Alt is held preserves fixed coordinate");
@@ -1033,32 +965,32 @@ void MapEditorDrawingTest::testAxisConstraints()
     }
     editor.recoverDocument(fixture, {});
     editor.setMode(MapEditor::Mode::Vertices);
-    click(editor, {0, 0});
-    click(editor, {1024, 0}, Qt::ShiftModifier);
+    ui.click({0, 0});
+    ui.click({1024, 0}, Qt::ShiftModifier);
     gridScene->setGridAngle(30);
     editor.moveSelection();
-    hover(editor, {512, 0});
-    key(editor, Qt::Key_X);
-    hover(editor, {212, 173});
+    ui.hover({512, 0});
+    ui.key(Qt::Key_X);
+    ui.hover({212, 173});
     const auto delta = editor.document().vertices()[0].position;
     QVERIFY2(delta.y() == 0 && editor.document().vertices()[1].position == QPointF(1024, 0) + delta,
              "Rotated-grid snapping keeps locked coordinate and selection spacing");
     const auto grid = gridScene->toGrid(delta);
     QVERIFY2(std::abs(grid.x() / 256 - std::round(grid.x() / 256)) < 0.00001,
              "Constrained point lies on rotated grid line");
-    hover(editor, {212, 173}, Qt::AltModifier);
+    ui.hover({212, 173}, Qt::AltModifier);
     const auto free = editor.mapToScene(editor.mapFromScene({212, 173})).x() - 512;
     QVERIFY2(std::abs(editor.document().vertices()[0].position.x() - free) < 0.00001
                  && editor.document().vertices()[0].position.y() == 0,
              "Alt disables snapping without unlocking axis");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     QVERIFY2(editor.document() == fixture && editor.undoStack()->count() == 0,
              "Cancel constrained movement restores originals");
     gridScene->setGridAngle(0);
     editor.moveSelection();
-    hover(editor, {512, 0});
-    hover(editor, {256, -256});
-    key(editor, Qt::Key_Return);
+    ui.hover({512, 0});
+    ui.hover({256, -256});
+    ui.key(Qt::Key_Return);
     // Next move starts unconstrained
     QCOMPARE(editor.document().vertices()[0].position, QPointF(-256, -256));
 
@@ -1066,7 +998,7 @@ void MapEditorDrawingTest::testAxisConstraints()
     for (bool mirror : {false, true}) {
         editor.recoverDocument(fixture, {});
         editor.setMode(MapEditor::Mode::Sectors);
-        click(editor, {512, 512});
+        ui.click({512, 512});
         if (mirror) {
             editor.mirrorSelection(true);
         } else {
@@ -1077,9 +1009,9 @@ void MapEditorDrawingTest::testAxisConstraints()
                 button->click();
             }
         }
-        hover(editor, {512, 512});
-        key(editor, Qt::Key_X);
-        hover(editor, {256, 768});
+        ui.hover({512, 512});
+        ui.key(Qt::Key_X);
+        ui.hover({256, 768});
         QDoubleSpinBox *x = nullptr, *y = nullptr;
         for (auto *box : editor.findChildren<QDoubleSpinBox *>("transformPivotX")) {
             if (box->isVisible()) {
@@ -1093,16 +1025,16 @@ void MapEditorDrawingTest::testAxisConstraints()
         }
         QVERIFY2(x && y && x->value() == 256 && y->value() == 512,
                  "Constrained pivot previews along selection-center axis");
-        key(editor, Qt::Key_Y);
+        ui.key(Qt::Key_Y);
         QVERIFY2(x->value() == 512 && y->value() == 768, "Pivot axis switching uses original pivot");
-        click(editor, {256, 768});
+        ui.click({256, 768});
         QVERIFY2(x->value() == 512 && y->value() == 768, "Pivot click accepts constrained preview");
-        key(editor, Qt::Key_Escape);
+        ui.key(Qt::Key_Escape);
         QVERIFY2(editor.document() == fixture, "Pivot cancellation leaves geometry unchanged");
     }
     editor.recoverDocument(fixture, {});
     editor.setMode(MapEditor::Mode::Sectors);
-    click(editor, {512, 512});
+    ui.click({512, 512});
     for (int code : {Qt::Key_C, Qt::Key_V}) {
         QKeyEvent event(QEvent::KeyPress, code, Qt::ControlModifier);
         QApplication::sendEvent(&editor, &event);
@@ -1110,40 +1042,39 @@ void MapEditorDrawingTest::testAxisConstraints()
     QVERIFY2(editor.hasFloatingPaste(), "Axis floating paste exists");
     const auto pasteOrigin = editor.scene()->selectedItems().front()->pos();
     editor.moveSelection();
-    hover(editor, {512, 512});
-    key(editor, Qt::Key_X);
-    hover(editor, {2048, 1024});
+    ui.hover({512, 512});
+    ui.key(Qt::Key_X);
+    ui.hover({2048, 1024});
     QVERIFY2(editor.scene()->selectedItems().front()->pos().y() == pasteOrigin.y(), "Floating paste movement fixes Y");
-    key(editor, Qt::Key_Y);
+    ui.key(Qt::Key_Y);
     QVERIFY2(editor.scene()->selectedItems().front()->pos().x() == pasteOrigin.x(),
              "Floating paste axis switch restores X");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     QVERIFY2(!editor.hasFloatingPaste() && editor.document() == fixture, "Cancel constrained paste is atomic");
     editor.newMap();
     editor.setDrawTool(MapEditor::DrawTool::Freeform);
     editor.centerOn(512, 512);
-    click(editor, {0, 0});
-    key(editor, Qt::Key_X);
-    hover(editor, {512, 256});
-    click(editor, {512, 256});
+    ui.click({0, 0});
+    ui.key(Qt::Key_X);
+    ui.hover({512, 256});
+    ui.click({512, 256});
     // Draw segment constrained to X
     QCOMPARE(editor.drawingPoints().back(), QPointF(512, 0));
-    key(editor, Qt::Key_Y);
-    click(editor, {768, 512});
+    ui.key(Qt::Key_Y);
+    ui.click({768, 512});
     // Next segment uses its own origin
     QCOMPARE(editor.drawingPoints().back(), QPointF(512, 512));
-    click(editor, {768, 768});
+    ui.click({768, 768});
     // Drawing resets constraint after each point
     QCOMPARE(editor.drawingPoints().back(), QPointF(768, 768));
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     QVERIFY2(editor.drawingPoints().empty() && editor.document().sectors().empty(), "Cancel constrained drawing");
 }
 
 void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
 
     MapDocument original;
     QVERIFY2(original.addPolyline({{0, 0}, {1024, 0}, {1024, 512}, {0, 512}}, true), "Transform UI source");
@@ -1154,7 +1085,7 @@ void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
     editor.clearEditingScope();
     editor.setMode(MapEditor::Mode::Sectors);
     editor.centerOn(512, 256);
-    click(editor, {512, 256});
+    ui.click({512, 256});
     const auto angleBox = [&]() -> QDoubleSpinBox * {
         for (auto *box : editor.findChildren<QDoubleSpinBox *>("transformAngle")) {
             if (box->isVisible()) {
@@ -1167,12 +1098,12 @@ void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
     angleBox()->setValue(90);
     QVERIFY2(editor.document() == original && editor.undoStack()->count() == 0,
              "Rotation preview leaves document and history untouched");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     QVERIFY2(editor.document() == original && editor.scene()->selectedItems().size() == 1,
              "Rotation cancellation preserves selection and geometry");
     editor.rotateSelection();
     angleBox()->setValue(90);
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     const auto rotated = editor.document();
     QVERIFY2(!(rotated == original) && editor.undoStack()->count() == 1, "Exact rotation commits one undo operation");
     QVERIFY2(rotated.sprites()[0].angle == 120 && rotated.playerStart().angle == 90,
@@ -1183,7 +1114,7 @@ void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
     QVERIFY2(editor.document() == rotated, "Rotation redo restores all properties");
     editor.undo();
     editor.mirrorSelection(true);
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.document().sprites()[0].position == QPointF(896, 128)
                  && editor.document().sprites()[0].angle == 150,
              "Horizontal mirror flips X and facing");
@@ -1195,9 +1126,9 @@ void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
             button->click();
         }
     }
-    click(editor, {0, 0});
+    ui.click({0, 0});
     angleBox()->setValue(90);
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     // Custom pivot rotation uses picked origin
     QCOMPARE(editor.document().vertices()[1].position, QPointF(0, 1024));
     editor.undo();
@@ -1208,39 +1139,38 @@ void MapEditorDrawingTest::testSelectionAndFloatingPasteTransforms()
         }
     }
     angleBox()->setValue(180);
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.document() == original && angleBox()->isVisible(),
              "Invalid preview cannot commit and remains adjustable");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     editor.rotateSelection();
-    hover(editor, {1024, 256});
-    hover(editor, {512, 768});
+    ui.hover({1024, 256});
+    ui.hover({512, 768});
     QVERIFY2(angleBox()->value() == 90, "Pointer rotation uses pivot-relative angle");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     editor.rotateSelection();
     angleBox()->setValue(90);
     editor.setMode(MapEditor::Mode::Lines);
     QVERIFY2(editor.document() == original, "Mode switch cancels preview");
     editor.setMode(MapEditor::Mode::Sectors);
-    click(editor, {512, 256});
+    ui.click({512, 256});
     editor.copySelectedSectors();
     editor.pasteCopiedSectors();
     QVERIFY2(editor.hasFloatingPaste(), "Transform floating paste source");
     editor.rotateSelection();
     angleBox()->setValue(90);
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.hasFloatingPaste() && editor.document() == original,
              "Transforming a floating paste keeps placement pending");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     QVERIFY2(!editor.hasFloatingPaste() && editor.document() == original,
              "Cancelling transformed paste leaves source intact");
 }
 
 void MapEditorDrawingTest::testKeyboardMovement()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
     const auto source = createSourceRoom();
 
     for (auto mode : {MapEditor::Mode::Vertices, MapEditor::Mode::Lines, MapEditor::Mode::Sectors}) {
@@ -1251,23 +1181,23 @@ void MapEditorDrawingTest::testKeyboardMovement()
         const QPointF grab = mode == MapEditor::Mode::Vertices ? QPointF(0, 0)
                              : mode == MapEditor::Mode::Lines  ? QPointF(512, 0)
                                                                : QPointF(512, 512);
-        click(editor, grab);
+        ui.click(grab);
         // Select object for keyboard move
         QCOMPARE(editor.scene()->selectedItems().size(), 1);
         editor.moveSelection();
-        hover(editor, grab);
+        ui.hover(grab);
         QVERIFY2(!editor.canAutosave(), "Move preview is an open transaction");
-        hover(editor, grab + QPointF(-256, 0));
+        ui.hover(grab + QPointF(-256, 0));
         // Keyboard move snaps geometry
         QCOMPARE(editor.document().vertices()[0].position, QPointF(-256, 0));
-        key(editor, Qt::Key_Escape);
+        ui.key(Qt::Key_Escape);
         QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0
                      && editor.scene()->selectedItems().size() == 1 && editor.canAutosave(),
                  "Escape restores document and selection without undo history");
         editor.moveSelection();
-        hover(editor, grab);
-        hover(editor, grab + QPointF(-256, 0));
-        click(editor, grab + QPointF(-256, 0));
+        ui.hover(grab);
+        ui.hover(grab + QPointF(-256, 0));
+        ui.click(grab + QPointF(-256, 0));
         const auto moved = editor.document();
         QVERIFY2(!(moved == source) && editor.undoStack()->count() == 1 && editor.canAutosave(),
                  "Click commits one keyboard move");
@@ -1290,51 +1220,45 @@ void MapEditorDrawingTest::testKeyboardMovement()
 
 void MapEditorDrawingTest::testMoveSelectedVertices()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
     const auto source = createSourceRoom();
 
-    editor.recoverDocument(source, {});
-    editor.setMode(MapEditor::Mode::Vertices);
-    editor.centerOn(512, 512);
-    click(editor, {0, 0});
-    click(editor, {1024, 0}, Qt::ShiftModifier);
+    ui.loadRoom(source, MapEditor::Mode::Vertices);
+    ui.click({0, 0});
+    ui.click({1024, 0}, Qt::ShiftModifier);
     // Toolbar movement starts at the center of the selected vertices.
     const QPointF selectionCenter(512, 0);
     editor.moveSelection();
     QVERIFY2(editor.document() == source, "Starting toolbar move leaves the selection in place");
-    hover(editor, selectionCenter);
+    ui.hover(selectionCenter);
     QVERIFY2(editor.document() == source, "Centered pointer leaves the selection in place");
-    hover(editor, selectionCenter + QPointF(-100, 0), Qt::AltModifier);
+    ui.hover(selectionCenter + QPointF(-100, 0), Qt::AltModifier);
     const auto freeDelta = editor.mapToScene(editor.mapFromScene(selectionCenter + QPointF(-100, 0))) - selectionCenter;
     QVERIFY2(editor.document().vertices()[0].position == freeDelta
                  && editor.document().vertices()[1].position == QPointF(1024, 0) + freeDelta,
              "Alt moves multiple selected vertices freely while preserving spacing");
-    key(editor, Qt::Key_Escape);
-    click(editor, {0, 0});
+    ui.key(Qt::Key_Escape);
+    ui.click({0, 0});
     editor.moveSelection();
-    hover(editor, {0, 0});
-    hover(editor, {1024, 1024});
-    key(editor, Qt::Key_Return);
+    ui.hover({0, 0});
+    ui.hover({1024, 1024});
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0,
              "Invalid keyboard move rolls back without history");
     editor.moveSelection();
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0,
              "Confirming without moving creates no history");
 }
 
 void MapEditorDrawingTest::testSpriteInsertionAndEditing()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
     const auto source = createSourceRoom();
 
-    editor.recoverDocument(source, {});
-    editor.setMode(MapEditor::Mode::Sprites);
-    editor.centerOn(512, 512);
+    ui.loadRoom(source, MapEditor::Mode::Sprites);
     // Capture the preview during event handling and assert after the picker returns.
     std::optional<MapDocument::Sprite> preview;
     bool selectedAtTarget = false;
@@ -1364,7 +1288,7 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
         return std::nullopt;
     });
     editor.addSprite();
-    click(editor, {256, 256});
+    ui.click({256, 256});
     checkPreview();
     QVERIFY2(editor.document() == source && editor.undoStack()->count() == 0,
              "Cancel add texture picker creates no sprite or history");
@@ -1373,7 +1297,7 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
         return MapEditor::SpriteTexture{42, QImage()};
     });
     editor.addSprite();
-    click(editor, {256, 256});
+    ui.click({256, 256});
     checkPreview();
     editor.setTextureSelector([](std::optional<int>) -> std::optional<MapEditor::SpriteTexture> {
         return MapEditor::SpriteTexture{42, QImage()};
@@ -1385,18 +1309,18 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
              "Add sprite sets texture, snapped position, sector and floor in one edit");
     const auto withSprite = editor.document();
     editor.moveSelection();
-    hover(editor, {256, 256});
-    hover(editor, {512, 256});
-    key(editor, Qt::Key_Return);
+    ui.hover({256, 256});
+    ui.hover({512, 256});
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.document().sprites()[0].position == QPointF(512, 256) && editor.undoStack()->count() == 2,
              "Enter commits sprite keyboard movement");
     editor.undo();
     QVERIFY2(editor.document() == withSprite, "Undo sprite movement");
-    click(editor, {512, 512});
+    ui.click({512, 512});
     editor.moveSelection();
-    hover(editor, {512, 512});
-    hover(editor, {768, 512});
-    key(editor, Qt::Key_Return);
+    ui.hover({512, 512});
+    ui.hover({768, 512});
+    ui.key(Qt::Key_Return);
     // Keyboard move supports player start
     QCOMPARE(editor.document().playerStart().position, QPointF(768, 512));
     editor.undo();
@@ -1405,22 +1329,22 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
     QCursor::setPos(editor.viewport()->mapToGlobal(QPoint(-30, -30)));
     editor.addSprite();
     QVERIFY2(editor.document() == withSprite, "Toolbar add waits for a position");
-    key(editor, Qt::Key_Escape);
-    click(editor, {768, 768});
+    ui.key(Qt::Key_Escape);
+    ui.click({768, 768});
     QVERIFY2(editor.document() == withSprite, "Escape cancels pending sprite placement");
     QCursor::setPos(editor.viewport()->mapToGlobal(QPoint(-30, -30)));
     editor.addSprite();
-    click(editor, {768, 768});
+    ui.click({768, 768});
     // Toolbar add places sprite at clicked position
     QCOMPARE(editor.document().sprites().size(), 2);
     editor.undo();
     QVERIFY2(editor.document() == withSprite, "Toolbar add undo");
-    click(editor, {256, 256});
+    ui.click({256, 256});
     QCursor::setPos(editor.viewport()->mapToGlobal(QPoint(-30, -30)));
     editor.moveSelection();
-    hover(editor, {256, 256});
+    ui.hover({256, 256});
     QVERIFY2(editor.document() == withSprite, "Toolbar move establishes origin on entering the map");
-    hover(editor, {512, 256});
+    ui.hover({512, 256});
     QFocusEvent lostFocus(QEvent::FocusOut);
     QApplication::sendEvent(&editor, &lostFocus);
     QVERIFY2(editor.document() == withSprite && editor.canAutosave(), "Losing focus cancels movement safely");
@@ -1428,7 +1352,7 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
     // Property edits and surface alignment participate in the normal undo stack.
     editor.recoverDocument(withSprite, {});
     editor.setMode(MapEditor::Mode::Sprites);
-    click(editor, {256, 256});
+    ui.click({256, 256});
     editor.setSelectedProperty(MapEditor::Property::Alignment, 2);
     editor.setSelectedProperty(MapEditor::Property::SpriteSlope, -4096);
     // Sprite slope property edits packed representation
@@ -1450,7 +1374,7 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
     // Enter edits a selected sprite, but never the player start or an empty selection.
     editor.recoverDocument(withSprite, {});
     editor.setMode(MapEditor::Mode::Sprites);
-    click(editor, {256, 256});
+    ui.click({256, 256});
     int pickerCalls = 0;
     std::optional<int> initialTexture;
     editor.setTextureSelector([&](std::optional<int> current) -> std::optional<MapEditor::SpriteTexture> {
@@ -1458,7 +1382,7 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
         initialTexture = current;
         return MapEditor::SpriteTexture{43, QImage()};
     });
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     QCOMPARE(initialTexture, 42);
     auto textured = withSprite;
     textured.setSpriteTexture(0, 43);
@@ -1473,40 +1397,37 @@ void MapEditorDrawingTest::testSpriteInsertionAndEditing()
         ++pickerCalls;
         return std::nullopt;
     });
-    key(editor, Qt::Key_Enter);
+    ui.key(Qt::Key_Enter);
     QVERIFY2(pickerCalls == 2 && editor.document() == textured && editor.undoStack()->count() == 1,
              "Keypad Enter opens picker; cancellation changes neither map nor history");
     QKeyEvent repeatedEnter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString(), true);
     QApplication::sendEvent(&editor, &repeatedEnter);
     // Held Enter does not reopen picker
     QCOMPARE(pickerCalls, 2);
-    click(editor, {512, 512});
-    key(editor, Qt::Key_Return);
+    ui.click({512, 512});
+    ui.key(Qt::Key_Return);
     editor.scene()->clearSelection();
-    key(editor, Qt::Key_Return);
+    ui.key(Qt::Key_Return);
     QVERIFY2(pickerCalls == 2 && editor.document() == textured, "Enter ignores player start and empty selection");
-    click(editor, {256, 256});
+    ui.click({256, 256});
     editor.moveSelection();
-    hover(editor, {256, 256});
-    hover(editor, {512, 256});
-    key(editor, Qt::Key_Return);
+    ui.hover({256, 256});
+    ui.hover({512, 256});
+    ui.key(Qt::Key_Return);
     QVERIFY2(pickerCalls == 2 && editor.document().sprites()[0].position == QPointF(512, 256),
              "Enter confirms active move without opening texture picker");
 }
 
 void MapEditorDrawingTest::testFloatingSectorPaste()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
     const auto source = createSourceRoom();
 
     // Sector paste remains outside the document until the floating group is deselected.
-    editor.recoverDocument(source, {});
-    editor.setMode(MapEditor::Mode::Sectors);
-    editor.centerOn(1024, 512);
+    ui.loadRoom(source, MapEditor::Mode::Sectors, {1024, 512});
     QApplication::processEvents();
-    click(editor, {512, 512});
+    ui.click({512, 512});
     const auto shortcut = [&](int code) {
         QKeyEvent event(QEvent::KeyPress, code, Qt::ControlModifier);
         QApplication::sendEvent(&editor, &event);
@@ -1538,7 +1459,7 @@ void MapEditorDrawingTest::testFloatingSectorPaste()
     dragFloating(floatingCenter, floatingCenter + QPointF(512, 0));
     QVERIFY2(editor.hasFloatingPaste() && editor.document() == source && editor.undoStack()->count() == 0,
              "Releasing a floating-sector drag does not settle it");
-    click(editor, {-512, -512});
+    ui.click({-512, -512});
     QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().size() == 2 && editor.undoStack()->count() == 1
                  && editor.undoStack()->undoText() == "Paste sectors",
              "Deselect settles the entire paste as one undo step");
@@ -1551,7 +1472,7 @@ void MapEditorDrawingTest::testFloatingSectorPaste()
     editor.redo();
     QVERIFY2(editor.document() == pastedSectors, "Redo restores final placement");
     shortcut(Qt::Key_V);
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
     QVERIFY2(!editor.hasFloatingPaste() && editor.document() == pastedSectors && editor.undoStack()->count() == 1,
              "Escape cancels a paste without creating history");
     shortcut(Qt::Key_V);
@@ -1591,22 +1512,22 @@ void MapEditorDrawingTest::testFloatingSectorPaste()
     editor.recoverDocument(adjacent, {});
     editor.setMode(MapEditor::Mode::Sectors);
     editor.centerOn(1024, 512);
-    click(editor, {512, 512});
-    click(editor, {1536, 512}, Qt::ShiftModifier);
+    ui.click({512, 512});
+    ui.click({1536, 512}, Qt::ShiftModifier);
     // Select two sectors to copy
     QCOMPARE(editor.scene()->selectedItems().size(), 2);
     shortcut(Qt::Key_C);
     shortcut(Qt::Key_V);
     const auto beforeKeyboardMove = editor.scene()->selectedItems().front()->pos();
     editor.moveSelection();
-    hover(editor, {2048, 2048});
-    hover(editor, {2560, 2048});
-    key(editor, Qt::Key_Return);
+    ui.hover({2048, 2048});
+    ui.hover({2560, 2048});
+    ui.key(Qt::Key_Return);
     QVERIFY2(editor.hasFloatingPaste() && editor.document() == adjacent
                  && editor.scene()->selectedItems().front()->pos() != beforeKeyboardMove,
              "Keyboard positioning leaves the copied group floating");
     const auto groupCenter = editor.scene()->selectedItems().front()->sceneBoundingRect().center();
-    click(editor, groupCenter, Qt::ShiftModifier);
+    ui.click(groupCenter, Qt::ShiftModifier);
     QVERIFY2(!editor.hasFloatingPaste() && editor.document().sectors().size() == 4
                  && editor.document().sprites().size() == 2 && editor.undoStack()->count() == 1,
              "Shift-deselect settles all copied sectors and their sprites together");
@@ -1621,7 +1542,7 @@ void MapEditorDrawingTest::testFloatingSectorPaste()
     invalidSource.setVertexPositions({{1, invalidSource.vertices()[0].position}});
     editor.recoverDocument(invalidSource, {});
     editor.setMode(MapEditor::Mode::Sectors);
-    click(editor, {256, 768});
+    ui.click({256, 768});
     shortcut(Qt::Key_C);
     shortcut(Qt::Key_V);
     QVERIFY2(editor.hasFloatingPaste(), "Invalid fixture can be previewed before placement validation");
@@ -1632,14 +1553,13 @@ void MapEditorDrawingTest::testFloatingSectorPaste()
     QVERIFY2(!editor.saveMap(pasteDirectory.filePath("invalid.map"), pasteError) && !pasteError.isEmpty()
                  && editor.hasFloatingPaste(),
              "Save reports an invalid paste without discarding it");
-    key(editor, Qt::Key_Escape);
+    ui.key(Qt::Key_Escape);
 }
 
 void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
 {
-    MapEditor editor;
-    prepareEditor(editor);
-    editor.setGridSize(256);
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
     const auto source = createSourceRoom();
 
     QTemporaryDir directory;
@@ -1647,9 +1567,7 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
     QImage image(400, 200, QImage::Format_ARGB32);
     image.fill(QColor(180, 80, 40));
     QVERIFY2(image.save(imagePath), "Write reference PNG fixture");
-    editor.recoverDocument(source, {});
-    editor.setMode(MapEditor::Mode::Vertices);
-    editor.centerOn(512, 512);
+    ui.loadRoom(source, MapEditor::Mode::Vertices);
     QString error;
     QVERIFY2(editor.loadReferenceImage(imagePath, error), "Load reference PNG");
     QVERIFY2(editor.referenceImage() && editor.referenceImage()->locked && editor.document() == source
@@ -1685,7 +1603,7 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
     visible->setChecked(false);
     QVERIFY2(!editor.referenceImage()->visible, "Reference hide control");
     visible->setChecked(true);
-    click(editor, {0, 0});
+    ui.click({0, 0});
     QVERIFY2(editor.scene()->selectedItems().size() == 1 && editor.document() == source,
              "Locked image permits selecting map geometry beneath it");
     lock->setChecked(false);
@@ -1696,9 +1614,9 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
         QMouseEvent press(QEvent::MouseButtonPress, local, editor.viewport()->mapToGlobal(local), Qt::LeftButton,
                           Qt::LeftButton, Qt::AltModifier);
         QApplication::sendEvent(editor.viewport(), &press);
-        hover(editor, to, Qt::AltModifier);
+        ui.hover(to, Qt::AltModifier);
         if (cancel) {
-            key(editor, Qt::Key_Escape);
+            ui.key(Qt::Key_Escape);
         } else {
             local = editor.mapFromScene(to);
             QMouseEvent release(QEvent::MouseButtonRelease, local, editor.viewport()->mapToGlobal(local),
@@ -1723,7 +1641,7 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
     editor.undo();
     auto *calibrate = dialog->findChild<QPushButton *>("calibrateReferenceImage");
     calibrate->click();
-    click(editor, {256, 256});
+    ui.click({256, 256});
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &editor, [&] {
         if (auto *input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
@@ -1732,7 +1650,7 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
         }
     });
     timer.start(1);
-    click(editor, {768, 256});
+    ui.click({768, 256});
     timer.stop();
     QVERIFY2(std::abs(editor.referenceImage()->size.width() - 2048) < 4 && editor.document() == source,
              "Two-point calibration sets map scale without editing map geometry");

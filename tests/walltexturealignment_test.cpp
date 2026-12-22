@@ -15,21 +15,29 @@ static MapDocument::WallSide side(const MapDocument &map, WallTextureTarget t)
     return t.reversed ? map.walls()[t.wall].reverseSide : map.walls()[t.wall].forwardSide;
 }
 
-static MapDocument room()
-{
+namespace {
+struct WallAlignmentFixture {
     MapDocument map;
-    QVERIFY2(map.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create room");
-    for (int i = 0; i < 4; ++i) {
-        const auto t = target(map, 0, i);
-        auto s = side(map, t);
-        s.texture = 1;
-        s.xrepeat = 8;
-        s.yrepeat = 8;
-        s.xpanning = 13;
-        s.ypanning = 17;
-        map.setWallSide(t.wall, t.reversed, s);
+    std::vector<WallTextureTarget> walls;
+
+    WallAlignmentFixture()
+    {
+        QVERIFY2(map.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create room");
+        QCOMPARE(map.sectors().size(), 1u);
+        QCOMPARE(map.sectors()[0].walls.size(), 4u);
+        for (std::size_t i = 0; i < map.sectors()[0].walls.size(); ++i) {
+            const auto wall = target(map, 0, i);
+            walls.push_back(wall);
+            auto values = side(map, wall);
+            values.texture = 1;
+            values.xrepeat = 8;
+            values.yrepeat = 8;
+            values.xpanning = 13;
+            values.ypanning = 17;
+            map.setWallSide(wall.wall, wall.reversed, values);
+        }
     }
-    return map;
+};
 }
 
 static double u(const MapDocument &map, WallTextureTarget t, bool end)
@@ -51,14 +59,15 @@ private slots:
     void testFlippedWalls();
     void testIncompatibleWalls();
     void testClosingSeam();
+    void testWideTexture();
     void testNonPowerOfTwoTextures();
     void testPortalSides();
 };
 
 void WallTextureAlignmentTest::testConnectedWalls()
 {
-    auto map = room();
-    const auto a = target(map, 0, 0), b = target(map, 0, 1), c = target(map, 0, 2);
+    auto [map, walls] = WallAlignmentFixture{};
+    const auto a = walls[0], b = walls[1], c = walls[2];
     const auto before = map;
     auto result = alignWallTextures(map, {c, b, a, b}, a, {128, 128});
     QVERIFY2(result.error.isEmpty() && result.aligned == 2 && result.changed == 1 && !result.skipped,
@@ -66,15 +75,15 @@ void WallTextureAlignmentTest::testConnectedWalls()
     QVERIFY2(side(map, a) == side(before, a), "Reference unchanged");
     QVERIFY2(congruent(u(map, a, true), u(map, b, false), 128) && congruent(u(map, b, true), u(map, c, false), 128),
              "Horizontal seams match");
-    QVERIFY2(side(map, target(map, 0, 3)) == side(before, target(map, 0, 3)), "Unselected wall unchanged");
+    QVERIFY2(side(map, walls[3]) == side(before, walls[3]), "Unselected wall unchanged");
     result = alignWallTextures(map, {c, b, a}, a, {128, 128});
     QCOMPARE(result.changed, 0);
 }
 
 void WallTextureAlignmentTest::testFlippedWalls()
 {
-    auto map = room();
-    const auto a = target(map, 0, 0), b = target(map, 0, 1);
+    auto [map, walls] = WallAlignmentFixture{};
+    const auto a = walls[0], b = walls[1];
     auto s = side(map, b);
     s.cstat = 8 | 4; // X flip and floor-relative origin.
     s.xrepeat = 11;
@@ -103,8 +112,8 @@ void WallTextureAlignmentTest::testFlippedWalls()
 
 void WallTextureAlignmentTest::testIncompatibleWalls()
 {
-    auto map = room();
-    const auto a = target(map, 0, 0), b = target(map, 0, 1), c = target(map, 0, 2);
+    auto [map, walls] = WallAlignmentFixture{};
+    const auto a = walls[0], b = walls[1], c = walls[2];
     auto s = side(map, b);
     s.texture = 2;
     map.setWallSide(b.wall, b.reversed, s);
@@ -123,23 +132,19 @@ void WallTextureAlignmentTest::testIncompatibleWalls()
 
 void WallTextureAlignmentTest::testClosingSeam()
 {
-    auto map = room();
-    std::vector<WallTextureTarget> all;
-    for (int i = 0; i < 4; ++i) {
-        all.push_back(target(map, 0, i));
-    }
-    QVERIFY2(!alignWallTextures(map, all, all[0], {128, 128}).closingSeam, "Integral wrap has no seam");
-    auto s = side(map, all[0]);
+    auto [map, walls] = WallAlignmentFixture{};
+    QVERIFY2(!alignWallTextures(map, walls, walls[0], {128, 128}).closingSeam, "Integral wrap has no seam");
+    auto s = side(map, walls[0]);
     ++s.xrepeat;
-    map.setWallSide(all[0].wall, all[0].reversed, s);
-    QVERIFY2(alignWallTextures(map, all, all[0], {128, 128}).closingSeam,
+    map.setWallSide(walls[0].wall, walls[0].reversed, s);
+    QVERIFY2(alignWallTextures(map, walls, walls[0], {128, 128}).closingSeam,
              "Nonintegral wrap reports seam without stretching");
 }
 
-void WallTextureAlignmentTest::testNonPowerOfTwoTextures()
+void WallTextureAlignmentTest::testWideTexture()
 {
-    auto map = room();
-    const auto a = target(map, 0, 0), b = target(map, 0, 1);
+    auto [map, walls] = WallAlignmentFixture{};
+    const auto a = walls[0], b = walls[1];
     auto s = side(map, a);
     s.xrepeat = 64;
     s.xpanning = 200;
@@ -147,8 +152,13 @@ void WallTextureAlignmentTest::testNonPowerOfTwoTextures()
     auto result = alignWallTextures(map, {a, b}, a, {1024, 128});
     QVERIFY2(result.approximate && !result.closingSeam && side(map, b).xpanning >= 0 && side(map, b).xpanning <= 255,
              "Wide texture uses nearest byte pan, without a spurious cycle seam");
-    map = room();
-    s = side(map, b);
+}
+
+void WallTextureAlignmentTest::testNonPowerOfTwoTextures()
+{
+    auto [map, walls] = WallAlignmentFixture{};
+    const auto a = walls[0], b = walls[1];
+    auto s = side(map, b);
     s.cstat = 4;
     map.setWallSide(b.wall, b.reversed, s);
     QVERIFY2(alignWallTextures(map, {a, b}, a, {100, 100}).approximate, "Non-power-of-two height rounds vertical pan");
@@ -156,10 +166,10 @@ void WallTextureAlignmentTest::testNonPowerOfTwoTextures()
 
 void WallTextureAlignmentTest::testPortalSides()
 {
-    auto map = room();
+    auto [map, walls] = WallAlignmentFixture{};
     QVERIFY2(map.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true), "Attach room");
     map.setSectorCeilingZ(1, -4096);
-    const auto a = target(map, 0, 0), portal = target(map, 0, 1);
+    const auto a = walls[0], portal = walls[1];
     QVERIFY2(map.walls()[portal.wall].isTwoSided(), "Shared portal fixture");
     auto result = alignWallTextures(map, {a, portal}, a, {128, 128});
     QVERIFY2(result.aligned == 1 && side(map, portal).ypanning == 49, "Upper portal uses neighboring ceiling origin");

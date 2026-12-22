@@ -14,13 +14,6 @@
 #include <QtTest/QTest>
 
 namespace {
-QByteArray read(const QString &path)
-{
-    QFile file(path);
-    QVERIFY2(file.open(QIODevice::ReadOnly), "Read exported file");
-    return file.readAll();
-}
-
 MapDocument room()
 {
     MapDocument document;
@@ -39,74 +32,6 @@ MapDocument roomWithRaisedBox()
     box.setSectorFloorZ(1, -2048);
     box.setSectorFloorTexture(1, 899);
     return box;
-}
-
-MapDocument reopenRaisedBox(const QTemporaryDir &directory)
-{
-    QString error;
-    const auto path = directory.filePath("box.map");
-    QVERIFY2(saveBuildMap(roomWithRaisedBox(), path, error), qPrintable(error));
-    MapDocument loaded;
-    QVERIFY2(loaded.openMap(path, error), qPrintable(error));
-    return loaded;
-}
-
-MapDocument createLegacyOverlap(const QTemporaryDir &directory)
-{
-    QString error;
-    const auto box = roomWithRaisedBox();
-    const QString boxPath = directory.filePath("box.map");
-    QVERIFY2(saveBuildMap(box, boxPath, error), qPrintable(error));
-    std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> exportedBox(duke_map_file_new(), duke_map_file_free);
-    QVERIFY2(duke_map_file_read_from_filename(exportedBox.get(), QFile::encodeName(boxPath).constData()),
-             "Read box export");
-    QCOMPARE(exportedBox->numwalls, 12);
-    QCOMPARE(exportedBox->numsectors, 2);
-    // Reproduce the disconnected overlapping square saved by older versions.
-    exportedBox->sectors[0]->wallnum = 4;
-    exportedBox->sectors[1]->wallptr = 4;
-    for (int i = 0; i < 4; ++i) {
-        *exportedBox->walls[4 + i] = *exportedBox->walls[8 + i];
-        exportedBox->walls[4 + i]->point2 = 4 + (i + 1) % 4;
-        exportedBox->walls[4 + i]->nextwall = -1;
-        exportedBox->walls[4 + i]->nextsector = -1;
-    }
-    const auto originalWallCount = exportedBox->numwalls;
-    exportedBox->numwalls = 8;
-    const QString overlapPath = directory.filePath("legacy-overlap.map");
-    QVERIFY2(duke_map_file_write_to_filename(exportedBox.get(), QFile::encodeName(overlapPath).constData()),
-             "Write disconnected legacy box fixture");
-    exportedBox->numwalls = originalWallCount; // Free every allocated record.
-    MapDocument legacy;
-    QVERIFY2(legacy.openMap(overlapPath, error), qPrintable(error));
-    QVERIFY2(!legacy.supportsTopologyEditing() && legacy.supportsLineDeletion(),
-             "Overlapping single-loop sectors support local deletion without rebuilding faces");
-    return legacy;
-}
-
-void assertVersion(const MapDocument &source, int expected, const QString &versionPath)
-{
-    QString error;
-    QVERIFY2(checkMap(source).valid, "Version fixture passes Check Map");
-    QVERIFY2(withBuildMap(
-                 source, error,
-                 [&](DukeMapFile &snapshot, QString &) {
-                     return snapshot.mapversion == expected;
-                 },
-                 BuildMapValidation::Preview),
-             qPrintable("Preview selects expected version: " + error));
-    QVERIFY2(saveBuildMap(source, versionPath, error), qPrintable(error));
-    std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> saved(duke_map_file_new(), duke_map_file_free);
-    QVERIFY2(duke_map_file_read_from_filename(saved.get(), QFile::encodeName(versionPath).constData()),
-             "Read version fixture");
-    QCOMPARE(saved->mapversion, expected);
-    MapDocument loaded;
-    QVERIFY2(loaded.openMap(versionPath, error), qPrintable(error));
-    QVERIFY2(loaded.sectors().size() == source.sectors().size() && loaded.sprites().size() == source.sprites().size(),
-             "Version roundtrip preserves counts");
-    const auto contents = read(versionPath);
-    QVERIFY2(saveBuildMap(loaded, versionPath, error) && read(versionPath) == contents,
-             "Version roundtrip preserves serialized properties");
 }
 
 MapDocument roomWithProperties()
@@ -175,6 +100,113 @@ MapDocument roomWithProperties()
     document.setSprite(spriteId, sprite);
     return document;
 }
+
+// Each test owns its map files. Expected failures call the production API directly.
+struct MapSaveFixture {
+    QTemporaryDir directory;
+    const QString roundTripPath = directory.filePath("roundtrip.map");
+    const QString copiedPath = directory.filePath("opened.map");
+    const QString versionPath = directory.filePath("version.map");
+
+    MapSaveFixture()
+    {
+        QVERIFY2(directory.isValid(), qPrintable(directory.errorString()));
+    }
+
+    void save(const MapDocument &document, const QString &path) const
+    {
+        QString error;
+        QVERIFY2(saveBuildMap(document, path, error), qPrintable(error));
+    }
+
+    void open(MapDocument &document, const QString &path) const
+    {
+        QString error;
+        QVERIFY2(document.openMap(path, error), qPrintable(error));
+    }
+
+    QByteArray saveRoomWithProperties() const
+    {
+        save(roomWithProperties(), roundTripPath);
+        return read(roundTripPath);
+    }
+
+    static QByteArray read(const QString &path)
+    {
+        QFile file(path);
+        QVERIFY2(file.open(QIODevice::ReadOnly), "Read exported file");
+        return file.readAll();
+    }
+
+    MapDocument reopenRaisedBox() const
+    {
+        const auto path = directory.filePath("box.map");
+        save(roomWithRaisedBox(), path);
+        MapDocument loaded;
+        open(loaded, path);
+        return loaded;
+    }
+
+    MapDocument createLegacyOverlap() const
+    {
+        const auto box = roomWithRaisedBox();
+        const QString boxPath = directory.filePath("box.map");
+        save(box, boxPath);
+        std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> exportedBox(duke_map_file_new(),
+                                                                                duke_map_file_free);
+        QVERIFY2(duke_map_file_read_from_filename(exportedBox.get(), QFile::encodeName(boxPath).constData()),
+                 "Read box export");
+        QCOMPARE(exportedBox->numwalls, 12);
+        QCOMPARE(exportedBox->numsectors, 2);
+        // Reproduce the disconnected overlapping square saved by older versions.
+        exportedBox->sectors[0]->wallnum = 4;
+        exportedBox->sectors[1]->wallptr = 4;
+        for (int i = 0; i < 4; ++i) {
+            *exportedBox->walls[4 + i] = *exportedBox->walls[8 + i];
+            exportedBox->walls[4 + i]->point2 = 4 + (i + 1) % 4;
+            exportedBox->walls[4 + i]->nextwall = -1;
+            exportedBox->walls[4 + i]->nextsector = -1;
+        }
+        const auto originalWallCount = exportedBox->numwalls;
+        exportedBox->numwalls = 8;
+        const QString overlapPath = directory.filePath("legacy-overlap.map");
+        QVERIFY2(duke_map_file_write_to_filename(exportedBox.get(), QFile::encodeName(overlapPath).constData()),
+                 "Write disconnected legacy box fixture");
+        exportedBox->numwalls = originalWallCount; // Free every allocated record.
+        MapDocument legacy;
+        open(legacy, overlapPath);
+        QVERIFY2(!legacy.supportsTopologyEditing() && legacy.supportsLineDeletion(),
+                 "Overlapping single-loop sectors support local deletion without rebuilding faces");
+        return legacy;
+    }
+
+    void assertVersion(const MapDocument &source, int expected) const
+    {
+        QString error;
+        QVERIFY2(checkMap(source).valid, "Version fixture passes Check Map");
+        QVERIFY2(withBuildMap(
+                     source, error,
+                     [&](DukeMapFile &snapshot, QString &) {
+                         return snapshot.mapversion == expected;
+                     },
+                     BuildMapValidation::Preview),
+                 qPrintable("Preview selects expected version: " + error));
+        save(source, versionPath);
+        std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> saved(duke_map_file_new(), duke_map_file_free);
+        QVERIFY2(duke_map_file_read_from_filename(saved.get(), QFile::encodeName(versionPath).constData()),
+                 "Read version fixture");
+        QCOMPARE(saved->mapversion, expected);
+        MapDocument loaded;
+        open(loaded, versionPath);
+        QVERIFY2(loaded.sectors().size() == source.sectors().size()
+                     && loaded.sprites().size() == source.sprites().size(),
+                 "Version roundtrip preserves counts");
+        const auto contents = read(versionPath);
+        QVERIFY2(saveBuildMap(loaded, versionPath, error) && read(versionPath) == contents,
+                 "Version roundtrip preserves serialized properties");
+    }
+};
+
 }
 
 class MapSaveTest : public QObject {
@@ -213,19 +245,17 @@ private slots:
 
 void MapSaveTest::testImportSpriteSlopes()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
+    MapSaveFixture files;
     // EDuke32 spriteSetSlope encoding: signed slope, low byte in xoffset.
     // Import a binary fixture through libduke so the test does not depend on
     // Duke Builder generating the representation that its own loader expects.
-    const QString fixturePath = directory.filePath("eduke-slopes.map");
+    const QString fixturePath = files.directory.filePath("eduke-slopes.map");
     auto fixture = room();
     for (int i = 0; i < 7; ++i) {
         const auto id = fixture.addSprite({i * 32.0, 0});
         fixture.setSpriteTexture(id, 1);
     }
-    QVERIFY2(saveBuildMap(fixture, fixturePath, error), qPrintable(error));
+    files.save(fixture, fixturePath);
     std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> raw(duke_map_file_new(), duke_map_file_free);
     QVERIFY2(duke_map_file_read_from_filename(raw.get(), QFile::encodeName(fixturePath).constData()),
              "Read slope fixture");
@@ -240,27 +270,25 @@ void MapSaveTest::testImportSpriteSlopes()
     }
     QVERIFY2(duke_map_file_write_to_filename(raw.get(), QFile::encodeName(fixturePath).constData()),
              "Write EDuke32 slope bytes");
-    const auto original = read(fixturePath);
+    const auto original = files.read(fixturePath);
     MapDocument loaded;
-    QVERIFY2(loaded.openMap(fixturePath, error), qPrintable(error));
+    files.open(loaded, fixturePath);
     for (int i = 0; i < 7; ++i) {
         const auto &s = loaded.sprites()[i];
         QVERIFY2(s.cstat == raw->sprites[i]->cstat && s.xoffset == raw->sprites[i]->xoffset
                      && s.yoffset == raw->sprites[i]->yoffset,
                  "Import preserves slope bytes and flags");
     }
-    QVERIFY2(saveBuildMap(loaded, fixturePath, error), qPrintable(error));
-    QVERIFY2(read(fixturePath) == original, "EDuke32 sloped sprites round trip byte for byte");
+    files.save(loaded, fixturePath);
+    QVERIFY2(files.read(fixturePath) == original, "EDuke32 sloped sprites round trip byte for byte");
 }
 
 void MapSaveTest::testRaisedBoxPortals()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
+    MapSaveFixture files;
     const auto box = roomWithRaisedBox();
-    const QString boxPath = directory.filePath("box.map");
-    QVERIFY2(saveBuildMap(box, boxPath, error), qPrintable(error));
+    const QString boxPath = files.directory.filePath("box.map");
+    files.save(box, boxPath);
     std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> exportedBox(duke_map_file_new(), duke_map_file_free);
     QVERIFY2(duke_map_file_read_from_filename(exportedBox.get(), QFile::encodeName(boxPath).constData()),
              "Read box export");
@@ -273,28 +301,27 @@ void MapSaveTest::testRaisedBoxPortals()
                  "Box has reciprocal portals visible from surrounding room");
     }
     MapDocument reopenedBox;
-    QVERIFY2(reopenedBox.openMap(boxPath, error), qPrintable(error));
+    files.open(reopenedBox, boxPath);
     QVERIFY2(reopenedBox.sectors()[1].floorz == -2048 && reopenedBox.sectors()[1].floorTexture == 899,
              "Raised box height and texture survive reopening");
-    QVERIFY2(saveBuildMap(reopenedBox, directory.filePath("box-copy.map"), error), qPrintable(error));
-    QVERIFY2(read(boxPath) == read(directory.filePath("box-copy.map")), "Box portals survive round trip");
+    files.save(reopenedBox, files.directory.filePath("box-copy.map"));
+    QVERIFY2(files.read(boxPath) == files.read(files.directory.filePath("box-copy.map")),
+             "Box portals survive round trip");
 }
 
 void MapSaveTest::testSubdivideImportedBox()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
-    auto reopenedBox = reopenRaisedBox(directory);
+    MapSaveFixture files;
+    auto reopenedBox = files.reopenRaisedBox();
     MapDocument subdivided = reopenedBox;
     subdivided.setSectorCeilingZ(1, -6144);
     QVERIFY2(subdivided.addPolyline({{-256, 0}, {256, 0}}, false), "Subdivide imported raised box");
     QVERIFY2(subdivided.addPolyline({{0, -256}, {0, 0}}, false), "Subdivide raised box a second time");
     QCOMPARE(subdivided.sectors().size(), 4);
-    const QString subdividedPath = directory.filePath("subdivided-box.map");
-    QVERIFY2(saveBuildMap(subdivided, subdividedPath, error), qPrintable(error));
+    const QString subdividedPath = files.directory.filePath("subdivided-box.map");
+    files.save(subdivided, subdividedPath);
     MapDocument loaded;
-    QVERIFY2(loaded.openMap(subdividedPath, error), qPrintable(error));
+    files.open(loaded, subdividedPath);
     QVERIFY2(loaded.sectors().size() == 4 && loaded.sectors()[0].floorz == 0 && loaded.sectors()[0].ceilingz == -8192,
              "Subdivision preserves enclosing room after reload");
     for (std::size_t s = 1; s < loaded.sectors().size(); ++s) {
@@ -306,31 +333,28 @@ void MapSaveTest::testSubdivideImportedBox()
 
 void MapSaveTest::testSplitImportedPortal()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
-    auto reopenedBox = reopenRaisedBox(directory);
+    MapSaveFixture files;
+    auto reopenedBox = files.reopenRaisedBox();
     MapDocument splitBox = reopenedBox;
     const auto id = splitBox.sectors()[1].walls.front();
     const auto &wall = splitBox.walls()[id];
     const QPointF midpoint = (splitBox.vertices()[wall.start].position + splitBox.vertices()[wall.end].position) / 2.0;
     QVERIFY2(splitBox.splitWall(id, midpoint).has_value(), "Split imported shared wall");
-    const QString splitPath = directory.filePath("split-box.map");
-    QVERIFY2(saveBuildMap(splitBox, splitPath, error), qPrintable(error));
+    const QString splitPath = files.directory.filePath("split-box.map");
+    files.save(splitBox, splitPath);
     MapDocument loadedSplit;
-    QVERIFY2(loadedSplit.openMap(splitPath, error), qPrintable(error));
+    files.open(loadedSplit, splitPath);
     QVERIFY2(loadedSplit.sectors()[0].walls.size() == 9 && loadedSplit.sectors()[1].walls.size() == 5,
              "Split portal is retained on both sides after export/import");
-    QVERIFY2(saveBuildMap(loadedSplit, directory.filePath("split-copy.map"), error), qPrintable(error));
-    QVERIFY2(read(splitPath) == read(directory.filePath("split-copy.map")), "Split map round trip preserves bytes");
+    files.save(loadedSplit, files.directory.filePath("split-copy.map"));
+    QVERIFY2(files.read(splitPath) == files.read(files.directory.filePath("split-copy.map")),
+             "Split map round trip preserves bytes");
 }
 
 void MapSaveTest::testDeleteImportedBoxWall()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
-    auto reopenedBox = reopenRaisedBox(directory);
+    MapSaveFixture files;
+    auto reopenedBox = files.reopenRaisedBox();
     QVERIFY2(reopenedBox.supportsTopologyEditing(), "Reopened connected box supports line editing");
     const auto boxWall = reopenedBox.sectors()[1].walls.front();
     reopenedBox.removeWalls({boxWall});
@@ -338,17 +362,16 @@ void MapSaveTest::testDeleteImportedBoxWall()
              "Delete a box edge after reopening");
     QVERIFY2(reopenedBox.sectors()[1].floorz == -2048 && reopenedBox.sectors()[1].floorTexture == 899,
              "Deletion preserves raised box properties");
-    QVERIFY2(saveBuildMap(reopenedBox, directory.filePath("box-deleted.map"), error), qPrintable(error));
-    QVERIFY2(reopenedBox.openMap(directory.filePath("box-deleted.map"), error), qPrintable(error));
+    files.save(reopenedBox, files.directory.filePath("box-deleted.map"));
+    files.open(reopenedBox, files.directory.filePath("box-deleted.map"));
     QVERIFY2(reopenedBox.supportsTopologyEditing(), "Edited box remains editable after another reload");
 }
 
 void MapSaveTest::testSplitLegacySector()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
-    auto legacy = createLegacyOverlap(directory);
+    auto legacy = files.createLegacyOverlap();
     auto editable = legacy;
     editable.setSectorCeilingZ(1, -16384);
     editable.setSectorFloorZ(1, -12288);
@@ -360,22 +383,21 @@ void MapSaveTest::testSplitLegacySector()
     for (auto w : before.sectors()[0].walls) {
         QVERIFY2(editable.walls()[w] == before.walls()[w], "Lower walls survive upper edit");
     }
-    const auto editedPath = directory.filePath("edited-overlap.map");
-    QVERIFY2(saveBuildMap(editable, editedPath, error), qPrintable(error));
+    const auto editedPath = files.directory.filePath("edited-overlap.map");
+    files.save(editable, editedPath);
     MapDocument reopened;
-    QVERIFY2(reopened.openMap(editedPath, error), qPrintable(error));
+    files.open(reopened, editedPath);
     QCOMPARE(reopened.sectors().size(), 3);
-    const auto saved = read(editedPath);
-    QVERIFY2(saveBuildMap(reopened, editedPath, error) && read(editedPath) == saved,
+    const auto saved = files.read(editedPath);
+    QVERIFY2(saveBuildMap(reopened, editedPath, error) && files.read(editedPath) == saved,
              "Edited overlapping topology roundtrips exactly");
 }
 
 void MapSaveTest::testScopedEditsAroundStackedRooms()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
-    auto legacy = createLegacyOverlap(directory);
+    auto legacy = files.createLegacyOverlap();
     MapDocument scoped = legacy;
     scoped.setSectorCeilingZ(1, -16384);
     scoped.setSectorFloorZ(1, -12288);
@@ -402,9 +424,9 @@ void MapSaveTest::testScopedEditsAroundStackedRooms()
     };
     QVERIFY2(scoped.addPolyline({{2048, 0}, {4096, 0}, {4096, 2048}, {2048, 2048}}, true, &error), qPrintable(error));
     checkProtected();
-    const auto scopedPath = directory.filePath("stacked-scoped.map");
-    QVERIFY2(saveBuildMap(scoped, scopedPath, error), qPrintable(error));
-    QVERIFY2(scoped.openMap(scopedPath, error), qPrintable(error));
+    const auto scopedPath = files.directory.filePath("stacked-scoped.map");
+    files.save(scoped, scopedPath);
+    files.open(scoped, scopedPath);
     checkProtected();
     // With no filter, attachments inside existing walls still insert vertices
     // automatically, even when unrelated stacked rooms make the map complex.
@@ -421,12 +443,12 @@ void MapSaveTest::testScopedEditsAroundStackedRooms()
     }
     QVERIFY2(attachedPortal, "Unfiltered mid-wall attachment creates a portal");
     checkProtected();
-    QVERIFY2(scoped.openMap(scopedPath, error), qPrintable(error));
+    files.open(scoped, scopedPath);
     QVERIFY2(scoped.addPolyline({{3000, -512}, {3500, -512}, {3500, 512}, {3000, 512}}, true, &error),
              qPrintable(error));
     QVERIFY2(scoped.sectors().size() > 3, "Unfiltered wall crossings insert intersection vertices");
     checkProtected();
-    QVERIFY2(scoped.openMap(scopedPath, error), qPrintable(error));
+    files.open(scoped, scopedPath);
     // Extend an ordinary room after reloading a map containing stacked rooms.
     scoped.setSectorFloorZ(2, 1024);
     scoped.setSectorCeilingZ(2, -12288);
@@ -464,7 +486,7 @@ void MapSaveTest::testScopedEditsAroundStackedRooms()
     QCOMPARE(scoped.sectors()[2].loopStarts.size(), 3);
     // Reload the base fixture so the diagonal split below tests an
     // ordinary single-loop room.
-    QVERIFY2(scoped.openMap(scopedPath, error), qPrintable(error));
+    files.open(scoped, scopedPath);
     QVERIFY2(scoped.addPolyline({{4096, 0}, {6144, 0}, {6144, 2048}, {4096, 2048}}, true, &error), qPrintable(error));
     scoped.setSectorFloorTexture(2, 123);
     scoped.setSectorFloorZ(2, 2048);
@@ -497,23 +519,22 @@ void MapSaveTest::testScopedEditsAroundStackedRooms()
                  "Unsafe drawing returns an explanation");
         QVERIFY2(scoped == beforeRejected, "Rejected drawing is transactional");
     }
-    QVERIFY2(saveBuildMap(scoped, scopedPath, error), qPrintable(error));
-    QVERIFY2(scoped.openMap(scopedPath, error), qPrintable(error));
+    files.save(scoped, scopedPath);
+    files.open(scoped, scopedPath);
     checkProtected();
-    const auto copyPath = directory.filePath("stacked-scoped-copy.map");
-    QVERIFY2(saveBuildMap(scoped, copyPath, error), qPrintable(error));
-    QVERIFY2(read(scopedPath) == read(copyPath), "Scoped edits survive another byte-stable round trip");
+    const auto copyPath = files.directory.filePath("stacked-scoped-copy.map");
+    files.save(scoped, copyPath);
+    QVERIFY2(files.read(scopedPath) == files.read(copyPath), "Scoped edits survive another byte-stable round trip");
     QVERIFY2(scoped.addPolyline({{8192, 0}, {9216, 0}, {9216, 1024}, {8192, 1024}}, true, &error), qPrintable(error));
     checkProtected();
 }
 
 void MapSaveTest::testIndependentCoincidentVertices()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
-    auto legacy = createLegacyOverlap(directory);
-    const auto scopedPath = directory.filePath("stacked-scoped.map");
+    auto legacy = files.createLegacyOverlap();
+    const auto scopedPath = files.directory.filePath("stacked-scoped.map");
     // Independent vertices at identical XY coordinates elsewhere must not
     // be welded by local drawing, including across a save/load cycle.
     auto coincident = legacy;
@@ -523,8 +544,8 @@ void MapSaveTest::testIndependentCoincidentVertices()
             {coincident.sectors()[1].vertices[i], coincident.vertices()[coincident.sectors()[0].vertices[i]].position});
     }
     coincident.setVertexPositions(positions);
-    QVERIFY2(saveBuildMap(coincident, scopedPath, error), qPrintable(error));
-    QVERIFY2(coincident.openMap(scopedPath, error), qPrintable(error));
+    files.save(coincident, scopedPath);
+    files.open(coincident, scopedPath);
     const auto coincidentBefore = coincident;
     QVERIFY2(coincident.addPolyline({{2048, 0}, {4096, 0}, {4096, 2048}, {2048, 2048}}, true, &error),
              qPrintable(error));
@@ -538,32 +559,25 @@ void MapSaveTest::testIndependentCoincidentVertices()
 
 void MapSaveTest::testDeleteLegacyWall()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
-    auto legacy = createLegacyOverlap(directory);
+    MapSaveFixture files;
+    auto legacy = files.createLegacyOverlap();
     legacy.removeWalls({legacy.sectors()[1].walls.front()});
     QVERIFY2(legacy.sectors().size() == 2 && legacy.sectors()[1].walls.size() == 3,
              "Delete a line from a disconnected legacy box");
     QVERIFY2(legacy.sectors()[0].walls.size() == 4 && legacy.sectors()[1].floorz == -2048,
              "Local deletion preserves independent outer room and box height");
-    QVERIFY2(saveBuildMap(legacy, directory.filePath("legacy-deleted.map"), error), qPrintable(error));
+    files.save(legacy, files.directory.filePath("legacy-deleted.map"));
 }
 
 void MapSaveTest::testExportVersionSevenFields()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    const QString path = directory.filePath("roundtrip.map");
-    QString error;
-    const auto document = roomWithProperties();
-    QVERIFY2(saveBuildMap(document, path, error), qPrintable(error));
-    const QByteArray bytes = read(path);
+    MapSaveFixture files;
+    const QByteArray bytes = files.saveRoomWithProperties();
     QCOMPARE(bytes.size(), 26 + 2 * 40 + 8 * 32 + 44);
     QCOMPARE(bytes.left(4), QByteArray::fromHex("07000000"));
     std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> map(duke_map_file_new(), duke_map_file_free);
     QVERIFY(map != nullptr);
-    const auto nativePath = QFile::encodeName(path);
+    const auto nativePath = QFile::encodeName(files.roundTripPath);
     QVERIFY(duke_map_file_read_from_filename(map.get(), nativePath.constData()));
     QVERIFY(duke_map_file_validate(map.get()));
 
@@ -656,18 +670,16 @@ void MapSaveTest::testExportVersionSevenFields()
 
 void MapSaveTest::testMissingOverlay()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
+    MapSaveFixture files;
     MapDocument withoutOverlay = room();
     auto plainSide = withoutOverlay.walls()[0].forwardSide;
     plainSide.overlayTexture = -1;
     plainSide.cstat &= ~16;
     withoutOverlay.setWallSide(0, false, plainSide);
-    const QString noOverlayPath = directory.filePath("no-overlay.map");
-    QVERIFY2(saveBuildMap(withoutOverlay, noOverlayPath, error), qPrintable(error));
+    const QString noOverlayPath = files.directory.filePath("no-overlay.map");
+    files.save(withoutOverlay, noOverlayPath);
     MapDocument reloadedWithoutOverlay;
-    QVERIFY2(reloadedWithoutOverlay.openMap(noOverlayPath, error), qPrintable(error));
+    files.open(reloadedWithoutOverlay, noOverlayPath);
     QVERIFY2(reloadedWithoutOverlay.walls()[0].forwardSide.overlayTexture == -1
                  && !(reloadedWithoutOverlay.walls()[0].forwardSide.cstat & 16),
              "No masked texture survives save and reload");
@@ -712,51 +724,44 @@ void MapSaveTest::testSaveFailuresPreserveDestination_data()
 
 void MapSaveTest::testSaveFailuresPreserveDestination()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    const QString path = directory.filePath("roundtrip.map");
+    MapSaveFixture files;
     QString error;
-    const auto document = roomWithProperties();
-    QVERIFY2(saveBuildMap(document, path, error), qPrintable(error));
-    const QByteArray bytes = read(path);
+    const QByteArray bytes = files.saveRoomWithProperties();
 
     QFETCH(MapDocument, invalid);
     QFETCH(QString, diagnostic);
-    QVERIFY(!saveBuildMap(invalid, path, error));
+    QVERIFY(!saveBuildMap(invalid, files.roundTripPath, error));
     QVERIFY2(error.contains(diagnostic, Qt::CaseInsensitive),
              qPrintable("Expected diagnostic " + diagnostic + ", got: " + error));
-    QCOMPARE(read(path), bytes);
+    QCOMPARE(files.read(files.roundTripPath), bytes);
 }
 
 void MapSaveTest::testRetryAfterIoFailure()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    const QString path = directory.filePath("roundtrip.map");
+    MapSaveFixture files;
     QString error;
     const auto document = roomWithProperties();
-    QVERIFY2(saveBuildMap(document, path, error), qPrintable(error));
-    const QByteArray bytes = read(path);
-    QVERIFY2(!saveBuildMap(document, directory.filePath("missing/map.map"), error) && !error.isEmpty(),
+    files.save(document, files.roundTripPath);
+    const auto bytes = files.read(files.roundTripPath);
+    QVERIFY2(!saveBuildMap(document, files.directory.filePath("missing/map.map"), error) && !error.isEmpty(),
              "Report I/O failure");
-    QVERIFY2(saveBuildMap(document, path, error) && error.isEmpty() && read(path) == bytes,
+    QVERIFY2(saveBuildMap(document, files.roundTripPath, error) && error.isEmpty()
+                 && files.read(files.roundTripPath) == bytes,
              "Repeated saves are deterministic");
 }
 
 void MapSaveTest::testReverseWindingAndWrapAngle()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    QString error;
+    MapSaveFixture files;
     std::unique_ptr<DukeMapFile, decltype(&duke_map_file_free)> map(duke_map_file_new(), duke_map_file_free);
     QVERIFY2(map != nullptr, "Allocate reader");
     MapDocument reversed;
     QVERIFY2(reversed.addPolyline({{-1024, -1024}, {-1024, 1024}, {1024, 1024}, {1024, -1024}}, true),
              "Draw a room in the opposite direction");
     reversed.setPlayerStartAngle(360);
-    const QString reversedPath = directory.filePath("reverse.map");
-    QVERIFY2(saveBuildMap(reversed, reversedPath, error), qPrintable(error));
-    QVERIFY2(read(reversedPath).size() == 26 + 40 + 4 * 32, "Player start must not create an ordinary sprite");
+    const QString reversedPath = files.directory.filePath("reverse.map");
+    files.save(reversed, reversedPath);
+    QVERIFY2(files.read(reversedPath).size() == 26 + 40 + 4 * 32, "Player start must not create an ordinary sprite");
     QVERIFY2(duke_map_file_read_from_filename(map.get(), QFile::encodeName(reversedPath).constData()),
              "Read reversed room");
     QVERIFY2(duke_map_file_validate(map.get()) && map->ang == 0 && map->numsprites == 0,
@@ -765,36 +770,31 @@ void MapSaveTest::testReverseWindingAndWrapAngle()
 
 void MapSaveTest::testOpenAndRejectMalformedMaps()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
-    const QString path = directory.filePath("roundtrip.map");
+    MapSaveFixture files;
     QString error;
-    const auto document = roomWithProperties();
-    QVERIFY2(saveBuildMap(document, path, error), qPrintable(error));
-    const QByteArray bytes = read(path);
+    const QByteArray bytes = files.saveRoomWithProperties();
     MapDocument opened;
-    QVERIFY2(opened.openMap(path, error), qPrintable(error));
+    files.open(opened, files.roundTripPath);
     QVERIFY2(opened.sectors().size() == 2 && opened.walls().size() == 7 && opened.vertices().size() == 6,
              "Import must weld portal endpoints and combine both wall sides");
     QVERIFY2(opened.playerStart().sectorId == 0 && opened.sprites()[0].sectorId == 1,
              "Import preserves explicit sector membership");
-    const QString copiedPath = directory.filePath("opened.map");
-    QVERIFY2(saveBuildMap(opened, copiedPath, error), qPrintable(error));
-    QCOMPARE(read(copiedPath), bytes);
-    const QString brokenPath = directory.filePath("broken.map");
+    files.save(opened, files.copiedPath);
+    QCOMPARE(files.read(files.copiedPath), bytes);
+    const QString brokenPath = files.directory.filePath("broken.map");
     QFile broken(brokenPath);
     QVERIFY2(broken.open(QIODevice::WriteOnly) && broken.write(bytes.left(25)) == 25, "Create truncated fixture");
     broken.close();
     QVERIFY2(!opened.openMap(brokenPath, error) && !error.isEmpty(), "Reject truncated map");
-    QVERIFY2(saveBuildMap(opened, copiedPath, error) && read(copiedPath) == bytes,
+    QVERIFY2(saveBuildMap(opened, files.copiedPath, error) && files.read(files.copiedPath) == bytes,
              "Failed open leaves the current document intact");
-    QVERIFY2(!opened.openMap(directory.filePath("missing.map"), error), "Report missing map");
+    QVERIFY2(!opened.openMap(files.directory.filePath("missing.map"), error), "Report missing map");
     const auto rejectModifiedMap = [&](QByteArray modified, const QString &message) {
         QVERIFY2(broken.open(QIODevice::WriteOnly | QIODevice::Truncate) && broken.write(modified) == modified.size(),
                  "Write invalid fixture");
         broken.close();
         QVERIFY2(!opened.openMap(brokenPath, error) && !error.isEmpty(), qPrintable(message));
-        QVERIFY2(saveBuildMap(opened, copiedPath, error) && read(copiedPath) == bytes,
+        QVERIFY2(saveBuildMap(opened, files.copiedPath, error) && files.read(files.copiedPath) == bytes,
                  "Invalid map must not replace the current document");
     };
     auto modified = bytes;
@@ -814,11 +814,9 @@ void MapSaveTest::testOpenAndRejectMalformedMaps()
 
 void MapSaveTest::testImportedHole()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
     MapDocument opened;
-    const QString copiedPath = directory.filePath("opened.map");
     // A sector with an inner loop must remain a single sector with a hole.
     DukeMapSector ring{};
     ring.wallnum = 8;
@@ -847,39 +845,38 @@ void MapSaveTest::testImportedHole()
     ringMap.walls = ringPointers.data();
     ringMap.posx = 512;
     ringMap.posz = -4096;
-    const QString ringPath = directory.filePath("ring.map");
+    const QString ringPath = files.directory.filePath("ring.map");
     QVERIFY2(duke_map_file_validate(&ringMap), "Valid ring fixture");
     QVERIFY2(duke_map_file_write_to_filename(&ringMap, QFile::encodeName(ringPath).constData()), "Write ring fixture");
-    QVERIFY2(opened.openMap(ringPath, error), qPrintable(error));
+    files.open(opened, ringPath);
     QVERIFY2(opened.sectors().size() == 1 && opened.sectors()[0].loopStarts == std::vector<std::size_t>({0, 4}),
              "Keep outer and inner loops");
     QVERIFY2(opened.supportsTopologyEditing(), "Imported void loops remain editable");
-    QVERIFY2(saveBuildMap(opened, copiedPath, error) && read(copiedPath) == read(ringPath),
+    QVERIFY2(saveBuildMap(opened, files.copiedPath, error) && files.read(files.copiedPath) == files.read(ringPath),
              "Hole and reserved bytes survive open/save unchanged");
     opened.setVertexPositions({{0, {-1100, -1024}}});
     opened.setSectorFloorTexture(0, 80);
-    QVERIFY2(opened.sectors()[0].loopStarts.size() == 2 && saveBuildMap(opened, copiedPath, error),
+    QVERIFY2(opened.sectors()[0].loopStarts.size() == 2 && saveBuildMap(opened, files.copiedPath, error),
              "Vertex and property edits preserve imported holes");
 
     QVERIFY2(opened.addPolyline({{1024, -1024}, {2048, -1024}, {2048, 1024}, {1024, 1024}}, true),
              "Draw neighbor after loading a map with a void");
     QVERIFY2(opened.sectors().size() == 2 && opened.sectors()[0].loopStarts.size() == 2,
              "Imported void remains a hole after drawing");
-    QVERIFY2(saveBuildMap(opened, copiedPath, error), qPrintable(error));
+    files.save(opened, files.copiedPath);
     MapDocument reopenedHole;
-    QVERIFY2(reopenedHole.openMap(copiedPath, error), qPrintable(error));
+    files.open(reopenedHole, files.copiedPath);
     QVERIFY2(reopenedHole.supportsTopologyEditing() && reopenedHole.sectors().size() == 2
                  && reopenedHole.sectors()[0].loopStarts.size() == 2,
              "Edited void survives save and reload and remains editable");
     QVERIFY2(reopenedHole.addPolyline({{3000, 0}, {4000, 0}, {4000, 1000}, {3000, 1000}}, true),
              "Continue drawing after another reload");
-    QVERIFY2(saveBuildMap(reopenedHole, copiedPath, error), qPrintable(error));
+    files.save(reopenedHole, files.copiedPath);
 }
 
 void MapSaveTest::testCheckMapDiagnostics()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
     auto checked = room();
     const auto before = checked;
@@ -900,7 +897,8 @@ void MapSaveTest::testCheckMapDiagnostics()
     QVERIFY2(!result.valid && result.target == MapCheckResult::Target::Sprite && result.id == sprite,
              "Check Map locates untextured sprite");
     QString saveError;
-    QVERIFY2(!saveBuildMap(checked, directory.filePath("check-invalid.map"), saveError) && saveError == result.message,
+    QVERIFY2(!saveBuildMap(checked, files.directory.filePath("check-invalid.map"), saveError)
+                 && saveError == result.message,
              "Check Map and save report the same error");
     checked = before;
     QVERIFY2(checked.addPolyline({{1024, -1024}, {2048, -1024}, {2048, 1024}, {1024, 1024}}, true),
@@ -942,11 +940,10 @@ void MapSaveTest::testCheckMapDiagnostics()
 
 void MapSaveTest::testPreviewCrossingWalls()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
     const auto source = room();
-    const QString crossingPath = directory.filePath("crossing.map");
+    const QString crossingPath = files.directory.filePath("crossing.map");
     QVERIFY2(withBuildMap(source, error,
                           [&](DukeMapFile &map, QString &) {
                               std::swap(map.walls[1]->x, map.walls[2]->x);
@@ -955,7 +952,7 @@ void MapSaveTest::testPreviewCrossingWalls()
                           }),
              qPrintable(error));
     MapDocument crossing;
-    QVERIFY2(crossing.openMap(crossingPath, error), qPrintable(error));
+    files.open(crossing, crossingPath);
     const auto before = crossing;
     QVERIFY2(!checkMap(crossing).valid, "Strict checks reject crossing walls");
     bool consumed = false;
@@ -965,7 +962,7 @@ void MapSaveTest::testPreviewCrossingWalls()
     };
     QVERIFY2(withBuildMap(crossing, error, consume, BuildMapValidation::Preview) && consumed, qPrintable(error));
     QVERIFY2(crossing == before, "Preview conversion does not mutate geometry");
-    QVERIFY2(!saveBuildMap(crossing, directory.filePath("invalid-export.map"), error),
+    QVERIFY2(!saveBuildMap(crossing, files.directory.filePath("invalid-export.map"), error),
              "Saving remains strict after preview conversion");
     auto badSector = crossing.sectors()[0];
     badSector.walls[0] = crossing.walls().size();
@@ -1001,53 +998,49 @@ void MapSaveTest::testPreviewCollinearWalls()
 
 void MapSaveTest::testSmallMapsUseVersionSeven()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
     // Version selection depends on exported counts, not the loaded header.
-    const auto versionPath = directory.filePath("version.map");
     QVERIFY2(withBuildMap(room(), error,
                           [&](DukeMapFile &map, QString &) {
                               map.mapversion = 8;
-                              return duke_map_file_write_to_filename(&map, QFile::encodeName(versionPath).constData());
+                              return duke_map_file_write_to_filename(&map,
+                                                                     QFile::encodeName(files.versionPath).constData());
                           }),
              qPrintable(error));
     MapDocument smallV8;
-    QVERIFY2(smallV8.openMap(versionPath, error), qPrintable("Open small version-8 map: " + error));
-    assertVersion(smallV8, 7, versionPath);
+    QVERIFY2(smallV8.openMap(files.versionPath, error), qPrintable("Open small version-8 map: " + error));
+    files.assertVersion(smallV8, 7);
     QVERIFY2(withBuildMap(room(), error,
                           [&](DukeMapFile &map, QString &) {
                               map.mapversion = 9;
-                              return duke_map_file_write_to_filename(&map, QFile::encodeName(versionPath).constData());
+                              return duke_map_file_write_to_filename(&map,
+                                                                     QFile::encodeName(files.versionPath).constData());
                           }),
              qPrintable(error));
-    QVERIFY2(smallV8.openMap(versionPath, error), "Version 9 maps without TROR can be opened");
-    assertVersion(smallV8, 7, versionPath);
+    QVERIFY2(smallV8.openMap(files.versionPath, error), "Version 9 maps without TROR can be opened");
+    files.assertVersion(smallV8, 7);
 }
 
 void MapSaveTest::testSpriteVersionLimits()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     // Version selection depends on exported counts, not the loaded header.
-    const auto versionPath = directory.filePath("version.map");
     auto sprites = room();
     for (int count = 1; count <= MAPV8_MAXSPRITES; ++count) {
         const auto id = sprites.addSprite({0, 0});
         sprites.setSpriteTexture(id, 1405);
         if (count == MAPV7_MAXSPRITES || count == MAPV7_MAXSPRITES + 1 || count == MAPV8_MAXSPRITES) {
-            assertVersion(sprites, count <= MAPV7_MAXSPRITES ? 7 : 8, versionPath);
+            files.assertVersion(sprites, count <= MAPV7_MAXSPRITES ? 7 : 8);
         }
     }
 }
 
 void MapSaveTest::testGeometryVersionLimits()
 {
-    QTemporaryDir directory;
-    QVERIFY2(directory.isValid(), "Temporary directory");
+    MapSaveFixture files;
     QString error;
     // Version selection depends on exported counts, not the loaded header.
-    const auto versionPath = directory.filePath("version.map");
     // Build disconnected rectangles directly to avoid thousands of editor
     // topology rebuilds. Collinear top-edge splits vary the wall-side count.
     const auto grid = [&](int sectorCount, int wallsPerSector, bool extraWall) {
@@ -1090,22 +1083,22 @@ void MapSaveTest::testGeometryVersionLimits()
         map.numwalls = wallCount;
         map.sectors = sectorPointers.data();
         map.walls = wallPointers.data();
-        QVERIFY2(duke_map_file_write_to_filename(&map, QFile::encodeName(versionPath).constData()),
+        QVERIFY2(duke_map_file_write_to_filename(&map, QFile::encodeName(files.versionPath).constData()),
                  qPrintable(QString("Write grid fixture: ") + map.last_error));
         MapDocument loaded;
-        QVERIFY2(loaded.openMap(versionPath, error), qPrintable(error));
+        files.open(loaded, files.versionPath);
         return loaded;
     };
-    assertVersion(grid(MAPV7_MAXSECTORS, 4, false), 7, versionPath);
-    assertVersion(grid(MAPV7_MAXSECTORS + 1, 4, false), 8, versionPath);
-    assertVersion(grid(MAPV7_MAXSECTORS, 8, false), 7, versionPath); // Exactly 8192 wall sides.
-    assertVersion(grid(MAPV7_MAXSECTORS, 8, true), 8, versionPath);  // Walls alone require v8.
+    files.assertVersion(grid(MAPV7_MAXSECTORS, 4, false), 7);
+    files.assertVersion(grid(MAPV7_MAXSECTORS + 1, 4, false), 8);
+    files.assertVersion(grid(MAPV7_MAXSECTORS, 8, false), 7); // Exactly 8192 wall sides.
+    files.assertVersion(grid(MAPV7_MAXSECTORS, 8, true), 8);  // Walls alone require v8.
     auto maximum = grid(MAPV8_MAXSECTORS, 4, false);
-    assertVersion(maximum, 8, versionPath); // Both v8 geometry limits.
-    const auto maximumBytes = read(versionPath);
+    files.assertVersion(maximum, 8); // Both v8 geometry limits.
+    const auto maximumBytes = files.read(files.versionPath);
     QVERIFY2(maximum.splitWall(0, {512, 0}).has_value(), "Split at version-8 wall limit");
-    QVERIFY2(!saveBuildMap(maximum, versionPath, error) && error.contains("16384 wall sides")
-                 && read(versionPath) == maximumBytes,
+    QVERIFY2(!saveBuildMap(maximum, files.versionPath, error) && error.contains("16384 wall sides")
+                 && files.read(files.versionPath) == maximumBytes,
              "Exceeding version-8 wall limit preserves destination");
 }
 
@@ -1121,17 +1114,16 @@ void MapSaveTest::testImportMap_data()
 void MapSaveTest::testImportMap()
 {
     QFETCH(QString, filename);
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
+    MapSaveFixture files;
     QString error;
     if (filename.isEmpty()) {
-        filename = directory.filePath("input.map");
+        filename = files.directory.filePath("input.map");
         auto source = room();
 
-        QVERIFY2(saveBuildMap(source, filename, error), qPrintable(error));
+        files.save(source, filename);
     }
     MapDocument imported;
-    QVERIFY2(imported.openMap(filename, error), qPrintable(error));
+    files.open(imported, filename);
     QVERIFY2(withBuildMap(
                  imported, error,
                  [](DukeMapFile &map, QString &) {
