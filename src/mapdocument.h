@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPointF>
+#include <QRectF>
 #include <QString>
 
 #include <cstddef>
@@ -149,6 +150,15 @@ public:
     [[nodiscard]] bool addPolyline(const std::vector<QPointF> &points, bool closed,
                                    QString *error = nullptr,
                                    const std::optional<std::set<SectorId>> &editable = std::nullopt);
+
+    /**
+     * Extend a single-sided wall by the translation shown in the editor preview.
+     * Connect touching boundaries within the editable scope and return the new outer wall
+     * when it remains a single segment. On failure leave the document unchanged.
+     */
+    bool extrudeWall(WallId id, QPointF offset, const QRectF &bounds,
+                     const std::optional<std::set<SectorId>> &editable,
+                     std::optional<WallId> &outer, QString &error);
 
     // Include boundaries; coincident but independent sectors remain separate candidates.
     [[nodiscard]] std::vector<SectorId> sectorsAt(const QPointF &position) const;

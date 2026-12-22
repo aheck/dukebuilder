@@ -362,6 +362,13 @@ MainWindow::MainWindow(QWidget *parent)
     moveAction->setToolTip("Move selection (M) — click to confirm, Escape to cancel");
     editor->addAction(moveAction);
     connect(moveAction, &QAction::triggered, editor, &MapEditor::moveSelection);
+    auto *extrudeAction = editMenu->addAction("Extrude Wall");
+    extrudeAction->setShortcut(QKeySequence(Qt::Key_E));
+    extrudeAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    extrudeAction->setAutoRepeat(false);
+    extrudeAction->setStatusTip("Extrude a single-sided wall in Lines mode with Connect enabled");
+    editor->addAction(extrudeAction);
+    connect(extrudeAction, &QAction::triggered, editor, &MapEditor::startExtrusion);
     auto *rotateAction = editMenu->addAction(toolbarIcon(ToolbarSymbol::Rotate), "Rotate selection…");
     rotateAction->setShortcut(QKeySequence(Qt::Key_R));
     rotateAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
@@ -623,6 +630,7 @@ MainWindow::MainWindow(QWidget *parent)
     const auto updatePlacementActions = [=] {
         const bool in2D = views->currentWidget() == editor;
         const auto mode = static_cast<MapEditor::Mode>(modeGroup->checkedAction()->data().toInt());
+        extrudeAction->setEnabled(in2D && editor->canExtrudeSelection());
         moveAction->setEnabled(in2D && mode != MapEditor::Mode::Draw
                                && !editor->scene()->selectedItems().empty());
         for (auto *action : {rotateAction, mirrorHorizontalAction, mirrorVerticalAction})
@@ -640,6 +648,8 @@ MainWindow::MainWindow(QWidget *parent)
         }
         updatePlacementActions();
     };
+    connect(geometryMode, &QComboBox::currentIndexChanged, editor, updatePlacementActions);
+    connect(editMenu, &QMenu::aboutToShow, editor, updatePlacementActions);
     connect(modeGroup, &QActionGroup::triggered, editor, updatePlacementActions);
     connect(editor->scene(), &QGraphicsScene::selectionChanged, editor, updatePlacementActions);
     connect(views, &QStackedWidget::currentChanged, editor, updatePlacementActions);

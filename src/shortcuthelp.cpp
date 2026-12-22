@@ -98,6 +98,7 @@ QString content(bool threeD)
             {"Right-drag selection", "Move selected vertices, lines, sectors, sprites, or the player start. Hold Alt to move freely."},
             {"Double-click shadow vertex", "In Vertices mode, split the hovered line at the preview point. Grid snapping applies; Alt allows free placement."},
             {"Delete", "Delete selected vertices, lines, sectors, or sprites. Deleting an inner sector leaves a hole; the player start cannot be deleted."},
+            {"E / Extrude Wall (Edit menu)", "In Lines mode with Connect enabled, select one single-sided wall, press E and move the pointer. Hold Alt/Option to skip snapping. Click or Enter confirms, right-click or Escape cancels."},
             {"J", "Join selected adjacent sectors. Select the donor sector first, then Shift-click the others; its properties are retained."}
         });
         html += section("Sprites", {

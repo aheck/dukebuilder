@@ -862,6 +862,7 @@ void MapEditor::endEdit()
 
 void MapEditor::finishPendingEdit()
 {
+    cancelExtrusion();
     if (m_mouseEdit) {
         clearAxisConstraint();
     }
@@ -1934,6 +1935,7 @@ void MapEditor::setGeometryMode(GeometryMode mode)
     if (m_geometryMode == mode) {
         return;
     }
+    cancelExtrusion();
     m_geometryMode = mode;
     clearSplitPreview();
     if (geometryModeChanged) {
@@ -3492,6 +3494,17 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
         return;
     }
     m_axisPointer = event->position().toPoint();
+    if (m_extrusion) {
+        if (event->button() == Qt::LeftButton) {
+            updateExtrusion(event->modifiers().testFlag(Qt::AltModifier));
+            commitExtrusion();
+            m_consumeLeftRelease = true;
+        } else if (event->button() == Qt::RightButton) {
+            cancelExtrusion();
+        }
+        event->accept();
+        return;
+    }
     // Custom right-drag handlers return before QGraphicsView can take focus.
     // Keep axis keys in the editor even after editing a property control.
     if (event->button() == Qt::RightButton) {
@@ -4002,7 +4015,7 @@ void MapEditor::mouseDoubleClickEvent(QMouseEvent *event)
         event->accept();
         return;
     }
-    if (m_floatingPaste || m_keyboardMove || m_addingSprite) {
+    if (m_extrusion || m_floatingPaste || m_keyboardMove || m_addingSprite) {
         mousePressEvent(event);
         return;
     }
@@ -4056,6 +4069,11 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     m_axisPointer = event->position().toPoint();
+    if (m_extrusion) {
+        updateExtrusion(event->modifiers().testFlag(Qt::AltModifier));
+        event->accept();
+        return;
+    }
     if (m_transformGesture && !m_panning) {
         auto &gesture = *m_transformGesture;
         if (gesture.pickingPivot) {
@@ -4343,6 +4361,10 @@ void MapEditor::wheelEvent(QWheelEvent *event)
     updateScreenSizedItems();
     const QPointF after = mapToScene(event->position().toPoint());
     translate(after.x() - before.x(), after.y() - before.y());
+    if (m_extrusion) {
+        m_axisPointer = event->position().toPoint();
+        updateExtrusion(event->modifiers().testFlag(Qt::AltModifier));
+    }
     if (m_zoomCallback) {
         m_zoomCallback(targetScale / baseZoomScale * 100.0);
     }
@@ -4478,8 +4500,125 @@ void MapEditor::chooseSpriteTexture(MapDocument::SpriteId spriteId)
     reportStatus(QString("Sprite texture set to tile %1").arg(texture->tile));
 }
 
+bool MapEditor::canExtrudeSelection() const
+{
+    if (m_mode != Mode::Lines || m_geometryMode != GeometryMode::Connect) {
+        return false;
+    }
+    const auto selected = m_scene->selectedItems();
+    if (selected.size() != 1 || !dynamic_cast<WallItem *>(selected.front())) {
+        return false;
+    }
+    const auto id = selected.front()->data(wallIdRole).toULongLong();
+    if (id >= m_document.walls().size()) {
+        return false;
+    }
+    const auto &wall = m_document.walls()[id];
+    return wall.forwardSector.has_value() != wall.reverseSector.has_value()
+        && m_document.vertices()[wall.start].position != m_document.vertices()[wall.end].position;
+}
+
+void MapEditor::startExtrusion()
+{
+    if (m_extrusion || m_mouseEdit || m_panning || m_transformGesture || m_floatingPaste
+        || m_referenceGesture || m_referenceCalibrating || !m_drawingPoints.empty()) {
+        return;
+    }
+    if (!canExtrudeSelection()) {
+        reportStatus(m_geometryMode == GeometryMode::Connect ? "Select one single-sided wall to extrude."
+                                                            : "Switch to Connect mode to extrude a wall.");
+        return;
+    }
+    setFocus(Qt::ShortcutFocusReason);
+    const auto id = m_scene->selectedItems().front()->data(wallIdRole).toULongLong();
+    auto *preview = m_scene->addPath({}, cosmeticPen(QColor(80, 210, 255), 2.0), QColor(80, 210, 255, 48));
+    preview->setZValue(20);
+    preview->setAcceptedMouseButtons(Qt::NoButton);
+    m_extrusion = Extrusion{static_cast<MapDocument::WallId>(id), preview, {}};
+    updateExtrusion(false);
+}
+
+void MapEditor::updateExtrusion(bool freeDepth)
+{
+    const auto &wall = m_document.walls()[m_extrusion->wall];
+    const auto a = m_document.vertices()[wall.start].position;
+    const auto b = m_document.vertices()[wall.end].position;
+    const auto edge = b - a;
+    const auto length = QLineF(a, b).length();
+
+    // Round one translation for both endpoints and commit exactly the displayed edge.
+    const QPointF normal(-edge.y() / length, edge.x() / length);
+    const auto grid = freeDepth ? 1 : m_scene->gridSize();
+    const auto depth = std::round(QPointF::dotProduct(mapToScene(m_axisPointer) - a, normal) / grid) * grid;
+    const QPointF offset(std::round(normal.x() * depth), std::round(normal.y() * depth));
+    m_extrusion->offset = offset;
+    QPainterPath path;
+    path.addPolygon(QPolygonF{a, b, b + offset, a + offset, a});
+    m_extrusion->preview->setPath(path);
+    reportStatus(QString("Extrude %1 | Hold Alt for free movement | Click or Enter to confirm | Esc to cancel")
+                     .arg(std::abs(depth)));
+}
+
+void MapEditor::cancelExtrusion()
+{
+    if (m_extrusion) {
+        delete m_extrusion->preview;
+        m_extrusion.reset();
+        reportStatus("Extrusion cancelled");
+    }
+}
+
+void MapEditor::commitExtrusion()
+{
+    Edit edit(this, "Extrude wall");
+    const auto oldCount = m_document.sectors().size();
+    std::optional<MapDocument::WallId> outer;
+    QString error;
+    if (!m_document.extrudeWall(m_extrusion->wall, m_extrusion->offset,
+                                m_scene->sceneRect(), editingScope(), outer, error)) {
+        reportStatus(error);
+        return;
+    }
+    if (m_editingScope) {
+        m_editingScope->insert(oldCount);
+    }
+    rememberScopeTopology();
+    rebuildScene();
+    if (outer) {
+        for (auto *item : m_scene->items()) {
+            if (dynamic_cast<WallItem *>(item) && item->data(wallIdRole).toULongLong() == *outer) {
+                item->setSelected(true);
+                break;
+            }
+        }
+    }
+    reportStatus("Wall extruded");
+}
+
+bool MapEditor::event(QEvent *event)
+{
+    // Claim Alt before the menu bar can take focus on release and cancel the preview.
+    if (m_extrusion && event->type() == QEvent::ShortcutOverride
+        && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Alt) {
+        event->accept();
+        return true;
+    }
+    return QGraphicsView::event(event);
+}
+
 void MapEditor::keyPressEvent(QKeyEvent *event)
 {
+    if (m_extrusion) {
+        if (event->key() == Qt::Key_Escape) {
+            cancelExtrusion();
+        } else if (event->key() == Qt::Key_Alt) {
+            updateExtrusion(true);
+        } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            commitExtrusion();
+        }
+        event->accept();
+        return;
+    }
     if (m_referenceGesture || m_referenceCalibrating) {
         if (event->key() == Qt::Key_Escape) {
             finishReferenceGesture(true);
@@ -4567,6 +4706,15 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
+    if (m_mode == Mode::Lines && event->key() == Qt::Key_E
+        && event->modifiers() == Qt::NoModifier) {
+        if (!event->isAutoRepeat()) {
+            startExtrusion();
+        }
+        event->accept();
+        return;
+    }
+
     if (m_mode == Mode::Sprites && event->modifiers() == Qt::NoModifier
         && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         if (!event->isAutoRepeat() && !m_mouseEdit) {
@@ -4766,6 +4914,11 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
 
 void MapEditor::keyReleaseEvent(QKeyEvent *event)
 {
+    if (m_extrusion && event->key() == Qt::Key_Alt) {
+        updateExtrusion(false);
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Space) {
         if (!event->isAutoRepeat()) {
             m_spaceHeld = false;
@@ -4791,6 +4944,7 @@ void MapEditor::hideEvent(QHideEvent *event)
 
 void MapEditor::focusOutEvent(QFocusEvent *event)
 {
+    cancelExtrusion();
     finishReferenceGesture(true);
     if (m_floatingPaste) {
         m_floatingPaste->dragging = m_floatingPaste->following = false;
@@ -5068,6 +5222,7 @@ void MapEditor::rebuildScene()
     m_splitWall.reset();
     m_floatingPasteItem = nullptr;
     m_screenSizedItems.clear();
+    m_extrusion.reset();
     m_scene->clear();
     m_previewItem = nullptr;
     m_previewLengthItem = nullptr;

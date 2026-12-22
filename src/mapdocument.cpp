@@ -810,6 +810,82 @@ bool MapDocument::validateTopologyChange(const MapDocument &before, QString &err
     return true;
 }
 
+bool MapDocument::extrudeWall(WallId id, QPointF offset, const QRectF &bounds,
+                              const std::optional<std::set<SectorId>> &editable,
+                              std::optional<WallId> &outer, QString &error)
+{
+    outer.reset();
+    error = "Select one single-sided wall in the editing scope.";
+    if (id >= m_walls.size()) {
+        return false;
+    }
+    const auto &wall = m_walls[id];
+    const auto owner = wall.forwardSector ? wall.forwardSector : wall.reverseSector;
+    if (!owner || (wall.forwardSector && wall.reverseSector) || (editable && !editable->count(*owner))) {
+        return false;
+    }
+
+    const auto a = m_vertices[wall.start].position;
+    const auto b = m_vertices[wall.end].position;
+    const auto c = b + offset, d = a + offset;
+    if (offset.isNull() || !bounds.contains(c) || !bounds.contains(d)) {
+        error = "Extrusion is too small or outside the map.";
+        return false;
+    }
+
+    // Drawing inside a sector would subdivide it. Only allow boundary contact here.
+    QPainterPath shape;
+    shape.addPolygon(QPolygonF{a, b, c, d, a});
+    for (SectorId s = 0; s < m_sectors.size(); ++s) {
+        if ((!editable || editable->count(s)) && interiorsOverlap(shape, sectorShape(*this, m_sectors[s]))) {
+            error = "Extrude into empty space outside the sector.";
+            return false;
+        }
+    }
+
+    auto candidate = *this;
+    if (!candidate.addPolyline({a, b, c, d}, true, &error, editable)
+        || candidate.m_sectors.size() != m_sectors.size() + 1) {
+        if (error.isEmpty()) {
+            error = "Cannot create a single connected sector here.";
+        }
+        return false;
+    }
+
+    // Reconstruction can renumber sectors. Find the new room by its shared portal
+    // and interior, then inherit surfaces specifically from the selected wall's owner.
+    for (auto &sector : candidate.m_sectors) {
+        if (!sectorShape(candidate, sector).contains((a + c) / 2)) {
+            continue;
+        }
+        bool connected = false;
+        std::optional<WallId> opposite;
+        for (const auto w : sector.walls) {
+            const auto &side = candidate.m_walls[w];
+            const auto p = candidate.m_vertices[side.start].position;
+            const auto q = candidate.m_vertices[side.end].position;
+            if (side.isTwoSided() && ((p == a && q == b) || (p == b && q == a))) {
+                connected = true;
+            }
+            if ((p == c && q == d) || (p == d && q == c)) {
+                opposite = w;
+            }
+        }
+        if (connected) {
+            const auto &source = m_sectors[*owner];
+            sector.floorz = source.floorz;
+            sector.ceilingz = source.ceilingz;
+            sector.floorTexture = source.floorTexture;
+            sector.ceilingTexture = source.ceilingTexture;
+            outer = opposite;
+            *this = std::move(candidate);
+            return true;
+        }
+    }
+    error = "Cannot connect the new sector to the selected wall.";
+    return false;
+}
+
 bool MapDocument::addPolyline(const std::vector<QPointF> &points, bool closed, QString *error,
                               const std::optional<std::set<SectorId>> &editable)
 {

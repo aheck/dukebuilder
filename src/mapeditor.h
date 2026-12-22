@@ -175,6 +175,10 @@ public:
     void stickSelectedSpriteToWall();
     void alignSelectedSpritesToSurface(bool floor);
     void moveSelection();
+    /** Return whether the selection is a single-sided wall in Lines and Connect mode. */
+    [[nodiscard]] bool canExtrudeSelection() const;
+    /** Start a wall extrusion preview that the user can position, confirm or cancel. */
+    void startExtrusion();
     void rotateSelection();
     void mirrorSelection(bool horizontal);
     void copySelectedSectors();
@@ -260,6 +264,7 @@ protected:
     void leaveEvent(QEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
+    bool event(QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
@@ -350,6 +355,16 @@ private:
     QPointF snappedPosition(const QPoint &viewportPosition, bool disableSnapping) const;
     void addDrawingPoint(const QPointF &position);
     bool finishDrawing(bool close, bool discardOnFailure = true);
+    void updateExtrusion(bool freeDepth);
+    void commitExtrusion();
+    void cancelExtrusion();
+
+    struct Extrusion {
+        MapDocument::WallId wall;
+        QGraphicsPathItem *preview;
+        QPointF offset;
+    };
+    std::optional<Extrusion> m_extrusion;
     bool commitDrawing(const std::vector<QPointF> &points, bool close, bool discardOnFailure);
     std::vector<QPointF> shapePoints(const QPointF &cursor) const;
     void cancelDrawing();

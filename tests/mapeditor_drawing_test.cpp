@@ -5,6 +5,8 @@
 #include <QApplication>
 #include <QCursor>
 #include <QKeyEvent>
+#include <QMainWindow>
+#include <QMenuBar>
 #include <QFocusEvent>
 #include <QScrollBar>
 #include <QMouseEvent>
@@ -58,6 +60,8 @@ private slots:
         configureGuiTestPlatform();
     }
 
+    void testWallExtrusion();
+    void testExtrusionAltTap();
     void testShapeDrawingAndAdjacentRectangles();
     void testGeometryModesAndPasteConnections();
     void testSceneIndexAndZoom();
@@ -76,6 +80,114 @@ private slots:
     void testFloatingSectorPaste();
     void testReferenceImageEditingAndPersistence();
 };
+
+void MapEditorDrawingTest::testExtrusionAltTap()
+{
+    // A standalone editor cannot reproduce the menu bar taking focus on Alt release.
+    QMainWindow window;
+    EditorFixture ui(256);
+    auto *extrude = window.menuBar()->addMenu("&Edit")->addAction("Extrude Wall");
+    QObject::connect(extrude, &QAction::triggered, &ui.editor, &MapEditor::startExtrusion);
+    window.setCentralWidget(&ui.editor);
+    window.resize(1000, 800);
+    window.show();
+    ui.editor.setFocus();
+    QApplication::processEvents();
+    ui.loadRoom(createSourceRoom(), MapEditor::Mode::Lines);
+    QVERIFY(!ui.editor.canExtrudeSelection());
+    ui.click({1024, 512});
+    QVERIFY(ui.editor.canExtrudeSelection());
+    ui.editor.setGeometryMode(MapEditor::GeometryMode::Independent);
+    QVERIFY(!ui.editor.canExtrudeSelection());
+    ui.editor.setGeometryMode(MapEditor::GeometryMode::Connect);
+    extrude->trigger();
+    ui.hover({1500, 512});
+    QTest::keyClick(&ui.editor, Qt::Key_Alt);
+    QApplication::processEvents();
+    QVERIFY(ui.editor.hasFocus());
+    ui.key(Qt::Key_Return);
+    QCOMPARE(ui.editor.document().sectors().size(), 2u);
+    QVERIFY(!ui.editor.document().sectorsAt({1520, 512}).empty());
+}
+
+void MapEditorDrawingTest::testWallExtrusion()
+{
+    EditorFixture ui(256);
+    auto &editor = ui.editor;
+    auto room = createSourceRoom();
+    room.setSectorFloorTexture(0, 42);
+    room.setSectorLotag(0, 9);
+    QVERIFY(room.splitWall(1, {1024, 512}));
+    ui.loadRoom(room, MapEditor::Mode::Lines);
+    ui.click({1024, 256});
+    ui.key(Qt::Key_E);
+    for (const auto x : {512, 1024, 1088}) {
+        ui.hover({qreal(x), 256});
+        ui.key(Qt::Key_Return);
+        QVERIFY(editor.document() == room);
+    }
+
+    ui.hover({1792, 384});
+    ui.key(Qt::Key_Escape);
+    ui.key(Qt::Key_Return);
+    QVERIFY(editor.document() == room);
+
+    QTest::keyClick(editor.viewport(), Qt::Key_E);
+    ui.hover({1500, 384});
+    QVERIFY(editor.document() == room);
+    ui.click({1500, 384});
+    const auto first = editor.document();
+    QCOMPARE(first.sectors().size(), 2u);
+    const auto rooms = first.sectorsAt({1500, 256});
+    QCOMPARE(rooms.size(), 1u);
+    const auto added = rooms.front();
+    QCOMPARE(first.sectors()[added].floorTexture, 42);
+    QCOMPARE(first.sectors()[added].floorz, -2048);
+    QCOMPARE(first.sectors()[added].lotag, 0);
+    QVERIFY(first.sectorsAt({1540, 256}).empty());
+    QVERIFY(first.sectorsAt({1400, 768}).empty());
+    QCOMPARE(first.sectorsAt({1024, 256}).size(), 2u);
+
+    // Reuse the automatically selected end wall, then undo both steps.
+    ui.key(Qt::Key_E);
+    ui.hover({1976, 256}, Qt::AltModifier);
+    QVERIFY(editor.document() == first);
+    ui.click({1976, 256}, Qt::AltModifier);
+    QVERIFY(!editor.document().sectorsAt({1950, 256}).empty());
+    QVERIFY(editor.document().sectorsAt({2010, 256}).empty());
+    QCOMPARE(editor.document().sectors().size(), 3u);
+    editor.undo();
+    QVERIFY(editor.document() == first);
+    editor.undo();
+    QVERIFY(editor.document() == room);
+
+    // Crossing another room fails, but stopping on its boundary connects both ends.
+    auto pair = createSourceRoom();
+    QVERIFY(pair.addPolyline({{2048, 0}, {3072, 0}, {3072, 1024}, {2048, 1024}}, true));
+    ui.loadRoom(pair, MapEditor::Mode::Lines);
+    ui.click({1024, 512});
+    ui.key(Qt::Key_E);
+    ui.hover({2304, 512});
+    ui.key(Qt::Key_Return);
+    QVERIFY(editor.document() == pair);
+    ui.hover({2048, 512});
+    ui.key(Qt::Key_Return);
+    QCOMPARE(editor.document().sectors().size(), 3u);
+    QCOMPARE(std::count_if(editor.document().walls().begin(), editor.document().walls().end(),
+                           [](const auto &wall) { return wall.isTwoSided(); }), 2);
+
+    // A diagonal wall moves by the same rounded normal at both endpoints.
+    MapDocument triangle;
+    QVERIFY(triangle.addPolyline({{0, 0}, {1024, 0}, {0, 1024}}, true));
+    ui.loadRoom(triangle, MapEditor::Mode::Lines);
+    ui.click({512, 512});
+    ui.key(Qt::Key_E);
+    ui.hover({768, 640});
+    ui.key(Qt::Key_Return);
+    QCOMPARE(editor.document().sectors().size(), 2u);
+    QVERIFY(!editor.document().sectorsAt({1205, 181}).empty());
+    QVERIFY(!editor.document().sectorsAt({181, 1205}).empty());
+}
 
 void MapEditorDrawingTest::testShapeDrawingAndAdjacentRectangles()
 {
