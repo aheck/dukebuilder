@@ -122,21 +122,23 @@ mapdocument_test = executable(
 )
 test('mapdocument', mapdocument_test)
 
+mapsave_moc = qt6_module.compile_moc(sources: 'tests/mapsave_test.cpp')
 mapsave_test = executable(
   'mapsave-test',
-  ['tests/mapsave_test.cpp', 'src/mapsave.cpp', 'src/mapload.cpp', 'src/mapdocument.cpp'],
+  ['tests/mapsave_test.cpp', mapsave_moc, 'src/mapsave.cpp', 'src/mapload.cpp', 'src/mapdocument.cpp'],
   include_directories: [include_directories('src'), libduke_inc],
-  dependencies: app_dependencies,
+  dependencies: app_dependencies + [qt_test],
 )
 # Exercises complete round trips at the v8 limits (4096 sectors/16384 walls).
 # Allow slower debug/sanitizer builds on hosted runners to finish these fixtures.
 test('mapsave', mapsave_test, timeout: 120)
 
+tror_moc = qt6_module.compile_moc(sources: 'tests/tror_test.cpp')
 tror_test = executable('tror-test',
-  ['tests/tror_test.cpp', 'src/mapdocument.cpp', 'src/mapload.cpp', 'src/mapsave.cpp',
+  ['tests/tror_test.cpp', tror_moc, 'src/mapdocument.cpp', 'src/mapload.cpp', 'src/mapsave.cpp',
    'src/recovery.cpp', 'src/previewcamera.cpp'],
   include_directories: [include_directories('src'), libduke_inc],
-  dependencies: app_dependencies)
+  dependencies: app_dependencies + [qt_test])
 test('tror', tror_test)
 
 grp_test_dependencies = app_dependencies
@@ -158,30 +160,33 @@ if cpp.compiles('''
     dirs: qt_test_prefix / 'plugins/platforms', static: true)
   grp_test_args += '-DDUKE_BUILDER_STATIC_MINIMAL_PLUGIN'
 endif
+grpfilemanager_moc = qt6_module.compile_moc(sources: 'tests/grpfilemanager_test.cpp')
 grpfilemanager_test = executable('grpfilemanager-test',
-  ['tests/grpfilemanager_test.cpp', 'src/grpfilemanagerwindow.cpp'],
+  ['tests/grpfilemanager_test.cpp', grpfilemanager_moc, 'src/grpfilemanagerwindow.cpp'],
   include_directories: [include_directories('src'), libduke_inc],
   cpp_args: grp_test_args,
-  dependencies: grp_test_dependencies)
+  dependencies: grp_test_dependencies + [qt_test])
 test('grpfilemanager', grpfilemanager_test, env: gui_test_environment)
 
+texturebrowser_moc = qt6_module.compile_moc(sources: 'tests/texturebrowser_test.cpp')
 texturebrowser_test = executable('texturebrowser-test',
-  ['tests/texturebrowser_test.cpp', 'src/texturebrowserwindow.cpp',
+  ['tests/texturebrowser_test.cpp', texturebrowser_moc, 'src/texturebrowserwindow.cpp',
    'src/texturebrowserwidget.cpp', 'src/texturecatalog.cpp', 'src/mapdocument.cpp'],
   include_directories: [include_directories('src'), libduke_inc],
   cpp_args: grp_test_args,
-  dependencies: grp_test_dependencies)
+  dependencies: grp_test_dependencies + [qt_test])
 test('texturebrowser', texturebrowser_test, env: gui_test_environment)
 
+propertiespanel_moc = qt6_module.compile_moc(sources: 'tests/propertiespanel_test.cpp')
 propertiespanel_test = executable('propertiespanel-test',
-  ['tests/propertiespanel_test.cpp', 'src/propertiespanel.cpp',
+  ['tests/propertiespanel_test.cpp', propertiespanel_moc, 'src/propertiespanel.cpp',
    'src/angledial.cpp', 'src/propertyvaluedelegate.cpp', 'src/texturepropertyeditor.cpp',
    'src/texturevalueedit.cpp', 'src/texturebrowserwindow.cpp', 'src/texturebrowserwidget.cpp',
    'src/texturecatalog.cpp', 'src/mapeditor.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp'],
   include_directories: [include_directories('src'), libduke_inc],
   cpp_args: grp_test_args,
-  dependencies: grp_test_dependencies)
+  dependencies: grp_test_dependencies + [qt_test])
 test('propertiespanel', propertiespanel_test, env: gui_test_environment)
 
 mapeditor_drawing_moc = qt6_module.compile_moc(sources: 'tests/mapeditor_drawing_test.cpp')
@@ -203,19 +208,21 @@ mapeditor_trorlayers_test = executable('mapeditor-trorlayers-test',
 test('mapeditor-trorlayers', mapeditor_trorlayers_test, env: gui_test_environment)
 
 
+texturecatalog_moc = qt6_module.compile_moc(sources: 'tests/texturecatalog_test.cpp')
 texturecatalog_test = executable(
   'texturecatalog-test',
-  ['tests/texturecatalog_test.cpp', 'src/texturecatalog.cpp', 'src/mapdocument.cpp'],
+  ['tests/texturecatalog_test.cpp', texturecatalog_moc, 'src/texturecatalog.cpp', 'src/mapdocument.cpp'],
   include_directories: include_directories('src'),
-  dependencies: qt_dependencies,
+  dependencies: qt_dependencies + [qt_test],
 )
 test('texturecatalog', texturecatalog_test)
 
+eduke32launch_moc = qt6_module.compile_moc(sources: 'tests/eduke32launch_test.cpp')
 eduke32launch_test = executable(
   'eduke32launch-test',
-  'tests/eduke32launch_test.cpp',
+  'tests/eduke32launch_test.cpp', eduke32launch_moc,
   include_directories: include_directories('src'),
-  dependencies: qt_dependencies,
+  dependencies: qt_dependencies + [qt_test],
 )
 test('eduke32launch', eduke32launch_test)
 
@@ -312,16 +319,18 @@ if host_machine.system() == 'linux'
   endforeach
 endif
 
+previewcamera_moc = qt6_module.compile_moc(sources: 'tests/previewcamera_test.cpp')
 previewcamera_test = executable('previewcamera-test',
-  ['tests/previewcamera_test.cpp', 'src/previewcamera.cpp', 'src/mapdocument.cpp', 'src/mapsave.cpp'],
+  ['tests/previewcamera_test.cpp', previewcamera_moc, 'src/previewcamera.cpp', 'src/mapdocument.cpp', 'src/mapsave.cpp'],
   include_directories: [include_directories('src'), libduke_inc],
-  dependencies: qt_dependencies + [libduke])
+  dependencies: qt_dependencies + [libduke, qt_test])
 test('previewcamera', previewcamera_test)
 
+walltexturealignment_moc = qt6_module.compile_moc(sources: 'tests/walltexturealignment_test.cpp')
 walltexturealignment_test = executable('walltexturealignment-test',
-  ['tests/walltexturealignment_test.cpp', 'src/walltexturealignment.cpp', 'src/mapdocument.cpp'],
+  ['tests/walltexturealignment_test.cpp', walltexturealignment_moc, 'src/walltexturealignment.cpp', 'src/mapdocument.cpp'],
   include_directories: include_directories('src'),
-  dependencies: qt_dependencies)
+  dependencies: qt_dependencies + [qt_test])
 test('walltexturealignment', walltexturealignment_test)
 
 # Optional manual GPU smoke test: pass a DUKE3D.GRP path on a desktop display.
@@ -331,28 +340,33 @@ executable('view3d-smoke',
   include_directories: [include_directories('src'), libduke_inc],
   dependencies: app_dependencies + renderer_dependencies + [qt_test])
 
+recovery_moc = qt6_module.compile_moc(sources: 'tests/recovery_test.cpp')
 recovery_test = executable('recovery-test',
-  ['tests/recovery_test.cpp', 'src/recovery.cpp', 'src/mapdocument.cpp'],
+  ['tests/recovery_test.cpp', recovery_moc, 'src/recovery.cpp', 'src/mapdocument.cpp'],
   include_directories: include_directories('src'),
-  dependencies: qt_dependencies)
+  dependencies: qt_dependencies + [qt_test])
 test('recovery', recovery_test)
 
-spritelotags_test = executable('spritelotags-test', 'tests/spritelotags_test.cpp',
-  include_directories: include_directories('src'))
+spritelotags_moc = qt6_module.compile_moc(sources: 'tests/spritelotags_test.cpp')
+spritelotags_test = executable('spritelotags-test', 'tests/spritelotags_test.cpp', spritelotags_moc,
+  include_directories: include_directories('src'),
+  dependencies: qt_dependencies + [qt_test])
 test('spritelotags', spritelotags_test)
 
+tutorial_resource_moc = qt6_module.compile_moc(sources: 'tests/tutorial_resource_test.cpp')
 tutorial_resource_test = executable('tutorial-resource-test',
-  ['tests/tutorial_resource_test.cpp'] + tutorial_resources + icon_resources,
+  ['tests/tutorial_resource_test.cpp'] + tutorial_resource_moc + tutorial_resources + icon_resources,
   cpp_args: image_format_cpp_args,
-  dependencies: image_format_dependencies)
+  dependencies: image_format_dependencies + [qt_test])
 test('tutorial-resource', tutorial_resource_test)
 
 python = import('python').find_installation('python3')
 test('windows-installer', python, args: files('tests/windows_installer_test.py'))
 
 if host_machine.system() == 'linux'
+  desktopintegration_moc = qt6_module.compile_moc(sources: 'tests/desktopintegration_test.cpp')
   desktopintegration_test = executable('desktopintegration-test',
-    ['tests/desktopintegration_test.cpp', 'src/desktopintegration.cpp'],
-    include_directories: include_directories('src'), dependencies: qt_dependencies)
+    ['tests/desktopintegration_test.cpp', desktopintegration_moc, 'src/desktopintegration.cpp'],
+    include_directories: include_directories('src'), dependencies: qt_dependencies + [qt_test])
   test('desktopintegration', desktopintegration_test)
 endif

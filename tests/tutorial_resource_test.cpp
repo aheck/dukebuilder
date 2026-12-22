@@ -7,23 +7,64 @@
 Q_IMPORT_PLUGIN(QJpegPlugin)
 #endif
 
-int main(int argc, char *argv[])
+#define QTEST_THROW_ON_FAIL
+#include <QtTest/QTest>
+
+class TutorialResourceTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void testIcons_data();
+    void testIcons();
+    void testTutorialHtml();
+    void testDoorImage();
+};
+
+void TutorialResourceTest::testIcons_data()
 {
-    QCoreApplication application(argc, argv);
-#ifndef Q_OS_MACOS
+    QTest::addColumn<int>("size");
     for (int size : {16, 32, 48, 64, 128, 256}) {
-        QImageReader iconReader(QString(":/icons/icon-%1x%1.png").arg(size));
-        const QImage icon = iconReader.read();
-        if (icon.isNull() || icon.size() != QSize(size, size)) return 1;
+        QTest::addRow("%d px", size) << size;
     }
-#endif
-    QFile tutorial(":/tutorials/tror-stacked-rooms/index.html");
-    if (!tutorial.open(QIODevice::ReadOnly)) return 1;
-    const auto html = tutorial.readAll();
-    if (!html.contains("Extend floor downward") || !html.contains("16384")
-        || !html.contains("Layer above") || !html.contains("</html>")) return 1;
-    QImageReader reader(":/tutorials/vertical-doors/images/door-sector-select.jpg");
-    if (!reader.canRead()) return 1;
-    const QImage image = reader.read();
-    return image.isNull() || image.width() != 320 || image.height() != 214 ? 1 : 0;
 }
+
+void TutorialResourceTest::testIcons()
+{
+#ifdef Q_OS_MACOS
+    QSKIP("macOS bundles its application icon outside the Qt resources.");
+#else
+    QFETCH(int, size);
+    QImageReader iconReader(QString(":/icons/icon-%1x%1.png").arg(size));
+    const QImage icon = iconReader.read();
+    QVERIFY2(!icon.isNull(), qPrintable(iconReader.errorString()));
+    QCOMPARE(icon.size(), QSize(size, size));
+#endif
+}
+
+void TutorialResourceTest::testTutorialHtml()
+{
+    QFile tutorial(":/tutorials/tror-stacked-rooms/index.html");
+    QVERIFY2(tutorial.open(QIODevice::ReadOnly), qPrintable(tutorial.errorString()));
+    const auto html = tutorial.readAll();
+    QVERIFY(html.contains("Extend floor downward"));
+    QVERIFY(html.contains("16384"));
+    QVERIFY(html.contains("Layer above"));
+    QVERIFY(html.contains("</html>"));
+}
+
+void TutorialResourceTest::testDoorImage()
+{
+    QImageReader reader(":/tutorials/vertical-doors/images/door-sector-select.jpg");
+    QVERIFY2(reader.canRead(), qPrintable(reader.errorString()));
+    const QImage image = reader.read();
+    QCOMPARE(image.size(), QSize(320, 214));
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    TutorialResourceTest tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "tutorial_resource_test.moc"

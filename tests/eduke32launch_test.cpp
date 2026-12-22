@@ -1,30 +1,41 @@
 #include "eduke32launch.h"
 
-#include <cstdlib>
-#include <iostream>
+#define QTEST_THROW_ON_FAIL
+#include <QtTest/QTest>
 
-static void require(bool condition, const char *message)
+class EDuke32LaunchTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void testMapArguments_data();
+    void testMapArguments();
+};
+
+void EDuke32LaunchTest::testMapArguments_data()
 {
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
+    QTest::addColumn<int>("difficulty");
+    QTest::addColumn<bool>("enemies");
+    QTest::addColumn<QStringList>("options");
+    QTest::newRow("piece of cake") << 0 << true << QStringList{"-s1"};
+    QTest::newRow("come get some") << 2 << true << QStringList{"-s3"};
+    QTest::newRow("no monsters") << 3 << false << QStringList{"-m", "-s4"};
+    QTest::newRow("clamp difficulty") << 99 << true << QStringList{"-s4"};
 }
 
-int main()
+void EDuke32LaunchTest::testMapArguments()
 {
-    const auto withEnemies = eduke32MapArguments("/maps", "test.map", 2, true);
-    require(withEnemies == QStringList({"-usecwd", "-nosetup", "-j", "/maps",
-                                        "-map", "test.map", "-s3"}),
-            "Toolbar Come Get Some maps to Duke skill 3");
-
-    const auto withoutEnemies = eduke32MapArguments("/maps", "test.map", 3, false);
-    require(withoutEnemies == QStringList({"-usecwd", "-nosetup", "-j", "/maps",
-                                           "-map", "test.map", "-m", "-s4"}),
-            "No-monsters launch retains Damn I'm Good as Duke skill 4");
-
-    require(eduke32MapArguments("/maps", "test.map", 0, true).last() == "-s1",
-            "Piece of Cake maps to Duke skill 1");
-    require(eduke32MapArguments("/maps", "test.map", 99, true).last() == "-s4",
-            "Difficulty is constrained to the four editor choices");
+    QFETCH(int, difficulty);
+    QFETCH(bool, enemies);
+    QFETCH(QStringList, options);
+    const QStringList base{"-usecwd", "-nosetup", "-j", "/maps", "-map", "test.map"};
+    QCOMPARE(eduke32MapArguments("/maps", "test.map", difficulty, enemies), base + options);
 }
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    EDuke32LaunchTest tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "eduke32launch_test.moc"
