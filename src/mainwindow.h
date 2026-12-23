@@ -14,9 +14,11 @@ public:
     ~MainWindow() override;
 
 protected:
+    void changeEvent(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    QAction *m_fullScreenAction = nullptr;
     QTimer *m_autosaveTimer = nullptr;
     std::unique_ptr<RecoveryFile> m_recovery;
     std::unique_ptr<GrpFileManagerWindow> m_grpFileManager;

@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QSettings>
 #include <QTest>
+#include <QSignalSpy>
 #include <QAction>
 #include <QCursor>
 #include <QWheelEvent>
@@ -109,6 +110,40 @@ int main(int argc, char **argv)
         if (auto *v = dynamic_cast<MapView3D *>(widget)) { view = v; }
     }
     require(editor && view, "view widgets");
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--fullscreen") {
+        QAction *fullScreen = nullptr;
+        QAction *reorient = nullptr;
+        for (auto *action : window.findChildren<QAction *>()) {
+            if (action->text() == "&Full Screen") {
+                fullScreen = action;
+            }
+            if (action->text() == "Reorient Grid to Line") {
+                reorient = action;
+            }
+        }
+        require(reorient, "Grid orientation action exists");
+        require(fullScreen && !fullScreen->isChecked(), "Full screen starts unchecked");
+        window.activateWindow();
+        editor->setFocus();
+        require(QTest::qWaitForWindowActive(&window), "Main window active");
+        // Exercise shortcut dispatch without needing a selected wall.
+        QSignalSpy triggered(reorient, &QAction::triggered);
+        reorient->setEnabled(true);
+        QTest::keyClick(editor, Qt::Key_F10);
+        require(triggered.count() == 1, "F10 triggers grid orientation");
+        QTest::keyClick(editor, Qt::Key_F11);
+        require(window.isFullScreen() && fullScreen->isChecked(), "F11 enters full screen");
+        QTest::keyClick(editor, Qt::Key_F11);
+        require(!window.isFullScreen() && !fullScreen->isChecked(), "F11 exits full screen");
+        window.showMaximized();
+        fullScreen->trigger();
+        require(window.isFullScreen(), "Menu enters full screen");
+        fullScreen->trigger();
+        require(window.isMaximized() && !window.isFullScreen(), "Menu restores maximized window");
+        window.showFullScreen();
+        require(fullScreen->isChecked(), "Menu tracks external window state changes");
+        return 0;
+    }
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--geometry-tools") {
         auto *connections = window.findChild<QComboBox *>("GeometryMode");
         require(connections && connections->currentText() == "Connect"
@@ -304,7 +339,7 @@ int main(int argc, char **argv)
     QTest::keyClick(editor, Qt::Key_F1);
     QTest::qWait(50);
     require(help2D->isVisible() && !help2D->isModal() && !help3D->isVisible(), "F1 opens modeless 2D help");
-    require(help2D->findChild<QTextBrowser *>()->toPlainText().contains("F11"), "2D shortcut reference contains grid controls");
+    require(help2D->findChild<QTextBrowser *>()->toPlainText().contains("F10"), "2D shortcut reference contains grid controls");
     for (auto *action : window.findChildren<QAction *>())
         if (action->text() == "2D Mode Shortcuts") action->trigger();
     require(window.findChildren<QDialog *>("shortcuts2D").size() == 1, "help window reused");

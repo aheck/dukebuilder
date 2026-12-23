@@ -120,7 +120,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     auto *reorientGridAction = new QAction("Reorient Grid to Line", this);
-    reorientGridAction->setShortcut(QKeySequence(Qt::Key_F11));
+    reorientGridAction->setShortcut(QKeySequence(Qt::Key_F10));
     reorientGridAction->setEnabled(false);
     connect(reorientGridAction, &QAction::triggered, editor, &MapEditor::reorientGridToSelectedLine);
     auto *resetGridAction = new QAction("Reset Grid Orientation", this);
@@ -1018,6 +1018,16 @@ MainWindow::MainWindow(QWidget *parent)
     viewMenu->removeAction(toggle3D);
     viewMenu->addAction(toggle3D);
 
+    viewMenu->addSeparator();
+    m_fullScreenAction = viewMenu->addAction("&Full Screen");
+    m_fullScreenAction->setCheckable(true);
+    m_fullScreenAction->setShortcut(QKeySequence(Qt::Key_F11));
+    m_fullScreenAction->setAutoRepeat(false);
+    connect(m_fullScreenAction, &QAction::triggered, this, [this](bool enabled) {
+        // Preserve the maximized state when leaving full screen.
+        setWindowState(windowState().setFlag(Qt::WindowFullScreen, enabled));
+    });
+
     auto *helpMenu = menuBar()->addMenu("&Help");
     auto *help2D = createShortcutHelp(this, false);
     auto *help3D = createShortcutHelp(this, true);
@@ -1144,6 +1154,14 @@ MainWindow::MainWindow(QWidget *parent)
 }
 
 MainWindow::~MainWindow() = default;
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange && m_fullScreenAction) {
+        m_fullScreenAction->setChecked(isFullScreen());
+    }
+}
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {

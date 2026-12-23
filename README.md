@@ -39,7 +39,7 @@ A level editor for Duke 3D built with Qt.
   20 pixels at 100% zoom). The drawn grid uses this same spacing at every zoom;
   every eighth line is brighter for orientation.
 - **G or the Grid toolbar button:** show or hide the grid.
-- **F11 / View → Reorient Grid to Line:** with one line selected, rotate the
+- **F10 / View → Reorient Grid to Line:** with one line selected, rotate the
   nearest grid axis parallel to it. Drawing and vertex-insertion snapping follow
   the rotated grid; its origin and spacing stay unchanged.
 - **F12 / View → Reset Grid Orientation:** restore the default grid axes.
@@ -281,6 +281,11 @@ libduke renderer's current rendering limitations also apply here.
 OpenGL integration check, run `./build/view3d-smoke /path/to/DUKE3D.GRP`; it checks
 repeated Q toggles, textured frames, resizing, surface-height editing, validation
 and save persistence.
+
+## Full screen
+
+Press **F11** or choose **View → Full Screen** in either 2D or 3D mode.
+Press **F11** again to return to the previous window size or maximized state.
 
 ## Shortcut help
 

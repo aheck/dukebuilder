@@ -63,7 +63,7 @@ QString content(bool threeD)
             {"Q", "Enter 3D near the pointer (or the viewport center when the pointer is outside)."},
             {"Middle-mouse drag / Space + left-drag", "Pan the map without changing the selection or drawing."}, {"Mouse wheel", "Zoom around the pointer."},
             {"G", "Show/hide the grid."}, {"[ / ]", "Decrease/increase grid spacing."},
-            {"F11", "Reorient the grid to the selected line; select exactly one line first."},
+            {"F10", "Reorient the grid to the selected line; select exactly one line first."},
             {"F12", "Reset the grid orientation."}
         });
         html += section("Reference image", {
@@ -128,6 +128,7 @@ QString content(bool threeD)
         {"Ctrl+Y / Ctrl+Shift+Z", "Redo."},
         {"F4", "Check Map using save validation. Show in Map selects the first reported error in 2D."},
         {"F9", "Save and run the map in EDuke32. Configure its executable in Settings first."},
+        {"F11", "Toggle full screen."},
         {"F1", "Open the current mode's shortcut reference."},
         {standard(QKeySequence::Quit), "Quit; unsaved work prompts for confirmation."}
     });
