@@ -333,6 +333,15 @@ walltexturealignment_test = executable('walltexturealignment-test',
   dependencies: qt_dependencies + [qt_test])
 test('walltexturealignment', walltexturealignment_test)
 
+# Exercise the real menus and document lifecycle without a desktop or game data.
+mainwindow_moc = qt6_module.compile_moc(sources: 'tests/mainwindow_test.cpp')
+mainwindow_test = executable('mainwindow-test',
+  ['tests/mainwindow_test.cpp', mainwindow_moc] + app_sources + tutorial_resources + icon_resources,
+  cpp_args: grp_test_args,
+  include_directories: [include_directories('src'), libduke_inc],
+  dependencies: grp_test_dependencies + renderer_dependencies + [qt_test])
+test('mainwindow', mainwindow_test, env: gui_test_environment)
+
 # Optional manual GPU smoke test: pass a DUKE3D.GRP path on a desktop display.
 executable('view3d-smoke',
   ['tests/view3d_smoke.cpp'] + app_sources + tutorial_resources,

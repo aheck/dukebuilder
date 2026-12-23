@@ -237,6 +237,7 @@ MainWindow::MainWindow(QWidget *parent)
     };
 
     auto *newMapAction = fileMenu->addAction("&New Map");
+    newMapAction->setObjectName("newMapAction");
     newMapAction->setShortcut(QKeySequence::New);
     connect(newMapAction, &QAction::triggered, this, [this, editor, confirmMapReplacement] {
         if (!confirmMapReplacement()) return;
@@ -337,6 +338,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(quitAction, &QAction::triggered, this, &QWidget::close);
 
     auto *editMenu = menuBar()->addMenu("&Edit");
+    editMenu->setObjectName("editMenu");
     auto *undoAction = editMenu->addAction("Undo");
     auto *redoAction = editMenu->addAction("Redo");
     undoAction->setShortcuts(QKeySequence::Undo);
@@ -364,6 +366,7 @@ MainWindow::MainWindow(QWidget *parent)
     editor->addAction(moveAction);
     connect(moveAction, &QAction::triggered, editor, &MapEditor::moveSelection);
     auto *extrudeAction = editMenu->addAction("Extrude Wall");
+    extrudeAction->setObjectName("extrudeWallAction");
     extrudeAction->setShortcut(QKeySequence(Qt::Key_E));
     extrudeAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     extrudeAction->setAutoRepeat(false);
@@ -1227,7 +1230,11 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->showMessage("Ready");
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    // Focus loss can report a cancelled edit. Deliver it while the status bar still exists.
+    hide();
+}
 
 void MainWindow::changeEvent(QEvent *event)
 {
