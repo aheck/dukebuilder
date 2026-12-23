@@ -128,6 +128,8 @@ QString content(bool threeD)
         {"Ctrl+Y / Ctrl+Shift+Z", "Redo."},
         {"F4", "Check Map using save validation. Show in Map selects the first reported error in 2D."},
         {"F9", "Save and run the map in EDuke32. Configure its executable in Settings first."},
+        {"Ctrl+F9 / Ctrl+Shift+F9", threeD ? "Test a temporary map from the camera position and direction."
+                           : "Test a temporary map from the cursor position."},
         {"F11", "Toggle full screen."},
         {"F1", "Open the current mode's shortcut reference."},
         {standard(QKeySequence::Quit), "Quit; unsaved work prompts for confirmation."}

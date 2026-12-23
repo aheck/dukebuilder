@@ -1,5 +1,6 @@
 #include <QScopeGuard>
 #include "mapview3d.h"
+#include <QtMath>
 #include "mapsave.h"
 #include "previewcamera.h"
 #include "walltexturealignment.h"
@@ -147,6 +148,13 @@ void MapView3D::setTrorPlanesVisible(bool visible)
     QSettings().setValue("view3D/trorPlanes", visible);
     duke_renderer_set_tror_planes_visible(m_renderer, visible);
     updateSurfaceStatus(); update();
+}
+
+MapDocument::PlayerStart MapView3D::playtestStart() const
+{
+    // Invert the world transform used by duke_camera_init_from_map.
+    return {{m_camera.position[0] * 1024.0, m_camera.position[2] * 1024.0},
+            -m_camera.position[1] * 16384.0, qRadiansToDegrees(double(m_camera.yaw))};
 }
 
 void MapView3D::stop()

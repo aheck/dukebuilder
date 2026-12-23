@@ -10,6 +10,7 @@
 #include "mapeditor.h"
 #include "mapview3d.h"
 #include "eduke32launch.h"
+#include "previewcamera.h"
 #include <QStackedWidget>
 #include <QCursor>
 #include "settingsdialog.h"
@@ -794,20 +795,81 @@ MainWindow::MainWindow(QWidget *parent)
     auto *testingMenu = menuBar()->addMenu("T&esting");
     auto *runMapAction = testingMenu->addAction("Run in eDuke32");
     runMapAction->setShortcut(QKeySequence(Qt::Key_F9));
-    connect(runMapAction, &QAction::triggered, this, [this, editor, saveMap] {
+    auto *runHereAction = testingMenu->addAction("Run in eDuke32 from Cursor");
+    // Some window managers reserve Ctrl+F9 for switching workspaces.
+    runHereAction->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_F9),
+                                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9)});
+    runHereAction->setAutoRepeat(false);
+    connect(views, &QStackedWidget::currentChanged, runHereAction, [=] {
+        runHereAction->setText(views->currentWidget() == view3D
+            ? "Run in eDuke32 from Camera" : "Run in eDuke32 from Cursor");
+    });
+
+    const auto runMap = [this, editor, saveMap, views, view3D](bool fromHere) {
+        const bool in3D = views->currentWidget() == view3D;
+        if (fromHere && in3D) {
+            view3D->releaseMouseLook();
+        }
         const QString binary = QSettings().value("eduke32/binaryPath").toString();
         if (binary.isEmpty()) {
             QMessageBox::warning(this, "EDuke32 is not configured",
                                  "Set the EDuke32 binary path in Settings → EDuke32 first.");
             return;
         }
-        // Run the current edits, requesting a filename for a new map.
-        editor->setFocus();
-        if ((m_mapFilename.isEmpty() || editor->hasUnsavedChanges()) && !saveMap(false)) return;
 
-        const QFileInfo mapFile(m_mapFilename);
+        // Capture the pointer before moving focus to commit pending property edits.
+        const QPoint cursor = editor->viewport()->mapFromGlobal(QCursor::pos());
+        if (!fromHere || !in3D) {
+            editor->setFocus();
+        }
+        auto launcher = std::make_unique<QProcess>();
+        auto &process = *launcher;
+        QString filename = m_mapFilename;
+        if (fromHere) {
+            MapDocument snapshot = editor->document();
+            QPointF position;
+            std::optional<double> cameraZ;
+            if (in3D) {
+                const auto camera = view3D->playtestStart();
+                position = camera.position;
+                cameraZ = camera.z;
+                snapshot.setPlayerStartAngle(camera.angle);
+            } else if (editor->viewport()->rect().contains(cursor)) {
+                position = editor->mapToScene(cursor);
+            } else if (const auto last = editor->lastCursorPosition()) {
+                // Opening the Testing menu moves the pointer out of the viewport.
+                position = *last;
+            } else {
+                statusBar()->showMessage("Move the cursor inside a sector first.", 5000);
+                return;
+            }
+
+            QString error;
+            if (!placePlaytestStart(snapshot, position, cameraZ, error, editor->editingScope())) {
+                statusBar()->showMessage(error, 5000);
+                return;
+            }
+            // The process owns the file through launch and until the game exits.
+            auto *temporary = new QTemporaryFile(QDir::temp().filePath("dukebuilder-XXXXXX.map"), &process);
+            if (!temporary->open()) {
+                QMessageBox::warning(this, "Unable to create test map", temporary->errorString());
+                return;
+            }
+            filename = temporary->fileName();
+            temporary->close();
+            if (!saveBuildMap(snapshot, filename, error)) {
+                QMessageBox::warning(this, "Unable to create test map", error);
+                return;
+            }
+        } else {
+            if ((m_mapFilename.isEmpty() || editor->hasUnsavedChanges()) && !saveMap(false)) {
+                return;
+            }
+            filename = m_mapFilename;
+        }
+
+        const QFileInfo mapFile(filename);
         const QFileInfo binaryFile(binary);
-        QProcess process;
         process.setWorkingDirectory(binaryFile.absolutePath());
 #ifdef Q_OS_MACOS
         if (binaryFile.isDir() && binaryFile.suffix().compare("app", Qt::CaseInsensitive) == 0) {
@@ -849,12 +911,24 @@ MainWindow::MainWindow(QWidget *parent)
         qInfo().noquote() << "Launching eDuke32: cd"
                           << shellQuote(process.workingDirectory()) << "&&" << command.join(' ');
 #endif
-        if (!process.startDetached()) {
+        if (fromHere) {
+            // Track only temporary runs. Closing the editor must not kill the game.
+            process.setProcessChannelMode(QProcess::ForwardedChannels);
+            process.start();
+            if (!process.waitForStarted()) {
+                QMessageBox::warning(this, "Unable to run eDuke32", process.errorString());
+                return;
+            }
+            connect(&process, &QProcess::finished, &process, &QObject::deleteLater);
+            launcher.release();
+        } else if (!process.startDetached()) {
             QMessageBox::warning(this, "Unable to run eDuke32", process.errorString());
             return;
         }
         statusBar()->showMessage("Started eDuke32 with " + mapFile.fileName(), 5000);
-    });
+    };
+    connect(runMapAction, &QAction::triggered, this, [runMap] { runMap(false); });
+    connect(runHereAction, &QAction::triggered, this, [runMap] { runMap(true); });
 
     auto *viewMenu = menuBar()->addMenu("&View");
     menuBar()->removeAction(toolsMenu->menuAction());

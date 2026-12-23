@@ -23,6 +23,8 @@ public:
         const std::optional<std::set<MapDocument::SectorId>> &scope = std::nullopt);
     void setTrorPlanesVisible(bool visible);
     bool trorPlanesVisible() const { return m_trorPlanes; }
+    /** @brief Return the current camera pose in Build coordinates and degrees for playtesting. */
+    MapDocument::PlayerStart playtestStart() const;
     void stop();
     void releaseMouseLook() { releaseLook(); }
     void runModal(const std::function<void()> &show);

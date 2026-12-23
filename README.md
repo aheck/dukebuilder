@@ -453,8 +453,24 @@ Textures are referenced by tile number; their artwork is supplied by the game.
 
 Configure the executable in **Settings → EDuke32**, then use
 **Testing → Run in eDuke32** (F9) to test the current map. New or modified maps
-are saved first; canceling or failing to save stops the launch. The executable
-receives `-usecwd -nosetup -j <map directory> -map <map filename> -s#`, mapping
+are saved first. Canceling or failing to save stops the launch.
+
+Use **Ctrl+F9** to test a temporary copy, including unsaved edits, without
+saving the original map or changing its player start. This also works for
+unnamed maps. If your desktop reserves Ctrl+F9 for workspace switching,
+use **Ctrl+Shift+F9** instead.
+
+- In 2D, **Testing → Run in eDuke32 from Cursor** uses the unsnapped cursor
+  position and the map's original facing direction. The menu uses the last
+  position in the viewport. For overlapping sectors, isolate the desired
+  sector first.
+- In 3D, **Testing → Run in eDuke32 from Camera** uses the camera position,
+  height, and horizontal facing direction. Move inside a sector before testing.
+
+The editor removes the temporary map when the game exits. Both commands
+use the same difficulty and enemy settings.
+
+The executable receives `-usecwd -nosetup -j <map directory> -map <map filename> -s#`, mapping
 Piece of Cake through Damn I'm Good to EDuke32 skills 1 through 4. **Enemies: Off** adds EDuke32's `-m` option
 before the skill option, so the no-monsters flag and selected difficulty both take
 effect. On macOS, you can select an EDuke32 `.app` bundle or its executable.

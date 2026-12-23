@@ -1688,6 +1688,7 @@ bool MapEditor::openMap(const QString &filename, QString &error, bool asUnsavedC
     if (!loaded.openMap(filename, error)) {
         return false;
     }
+    m_lastCursorPosition.reset();
     cancelFloatingPaste();
     cancelDrawing();
     m_draggingVertices = m_draggingSprites = m_draggingPlayerStart = false;
@@ -1728,6 +1729,7 @@ bool MapEditor::openMap(const QString &filename, QString &error, bool asUnsavedC
 
 void MapEditor::recoverDocument(const MapDocument &document, const std::vector<QPointF> &points)
 {
+    m_lastCursorPosition.reset();
     cancelFloatingPaste();
     finishPendingEdit();
     m_undoStack.clear();
@@ -1785,6 +1787,7 @@ void MapEditor::showMapIssue(const MapCheckResult &issue)
 
 void MapEditor::newMap()
 {
+    m_lastCursorPosition.reset();
     cancelFloatingPaste();
     m_editingScope.reset();
     m_hiddenSectors.clear();
@@ -4065,6 +4068,9 @@ void MapEditor::leaveEvent(QEvent *event)
 
 void MapEditor::mouseMoveEvent(QMouseEvent *event)
 {
+    if (viewport()->rect().contains(event->position().toPoint())) {
+        m_lastCursorPosition = mapToScene(event->position().toPoint());
+    }
     if (referenceMouseMove(event)) {
         return;
     }

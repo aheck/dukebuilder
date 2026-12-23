@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 #include <QDialog>
+#include <QStackedWidget>
+#include <QDir>
 #include <QTextBrowser>
 #include "recovery.h"
 #include <QMessageBox>
@@ -42,6 +44,13 @@ static void require(bool ok, const char *message)
     if (!ok) { std::cerr << message << '\n'; std::exit(1); }
 }
 struct MapView3DTest {
+    static void setPlaytestCamera(MapView3D &view)
+    {
+        view.m_camera.position[0] = 0.5f;
+        view.m_camera.position[1] = 0.25f;
+        view.m_camera.position[2] = -1.0f;
+        view.m_camera.yaw = 1.57079633f;
+    }
     static std::vector<std::pair<int, std::size_t>> connectedGroup(
         MapView3D &view, const MapDocument &document, DukeSurfaceKind kind,
         std::size_t id, bool reversed = false) {
@@ -89,6 +98,18 @@ struct MapView3DTest {
 };
 int main(int argc, char **argv)
 {
+    // Stand in for the configured engine and copy the exported map before exit.
+    if (argc > 3 && qEnvironmentVariableIsSet("DUKEBUILDER_TEST_CAPTURE")) {
+        QCoreApplication engine(argc, argv);
+        const auto args = engine.arguments();
+        const auto capture = qEnvironmentVariable("DUKEBUILDER_TEST_CAPTURE");
+        const auto path = QDir(args.value(args.indexOf("-j") + 1)).filePath(args.value(args.indexOf("-map") + 1));
+        require(QFile::copy(path, capture), "Read temporary test map");
+        QFile receipt(capture + ".path");
+        require(receipt.open(QIODevice::WriteOnly), "Write test receipt");
+        receipt.write(path.toUtf8());
+        return 0;
+    }
     if (argc != 2 && argc != 3) { return 2; }
     QSurfaceFormat format;
     format.setVersion(4,1); format.setProfile(QSurfaceFormat::CoreProfile);
@@ -228,6 +249,7 @@ int main(int argc, char **argv)
     }
     // Optional original-game fixture: exercise entry and subsequent mesh rebuilds.
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) != "--tror-edit"
+        && QString::fromLocal8Bit(argv[2]) != "--playtest"
         && QString::fromLocal8Bit(argv[2]) != "--sprite-slopes") {
         MapDocument imported;
         QString error;
@@ -256,6 +278,48 @@ int main(int argc, char **argv)
     require(room.addPolyline({{-4096,-4096},{4096,-4096},{4096,4096},{-4096,4096}}, true), "room");
     room.setSectorCeilingZ(0,-32768);
     QString error;
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--playtest") {
+        QSettings().setValue("eduke32/binaryPath", QCoreApplication::applicationFilePath());
+        room.setPlayerStartAngle(180);
+        editor->recoverDocument(room, {});
+        editor->setSectorHeight(0, true, 1024);
+        const auto before = editor->document();
+        const auto history = editor->undoStack()->index();
+        window.activateWindow();
+        editor->setFocus();
+        require(QTest::qWaitForWindowActive(&window), "Main window active");
+        editor->centerOn(0, 0);
+        const auto cursor = editor->mapFromScene(750, 520);
+        QCursor::setPos(editor->viewport()->mapToGlobal(cursor));
+        QTest::qWait(50);
+        const auto expected = editor->mapToScene(cursor).toPoint();
+
+        for (bool camera : {false, true}) {
+            if (camera) {
+                window.findChild<QStackedWidget *>()->setCurrentWidget(view);
+                MapView3DTest::setPlaytestCamera(*view);
+                view->setFocus();
+            }
+            const auto capture = settings.filePath(camera ? "camera.map" : "cursor.map");
+            qputenv("DUKEBUILDER_TEST_CAPTURE", capture.toUtf8());
+            const auto modifiers = camera ? Qt::ControlModifier : Qt::ControlModifier | Qt::ShiftModifier;
+            QTest::keyClick(camera ? static_cast<QWidget *>(view) : editor, Qt::Key_F9, modifiers);
+            QFile receipt(capture + ".path");
+            require(QTest::qWaitFor([&] { return receipt.size() > 0; }), "Test engine received map");
+            require(receipt.open(QIODevice::ReadOnly), "Read test receipt");
+            const auto path = QString::fromUtf8(receipt.readAll());
+            require(QTest::qWaitFor([&] { return !QFile::exists(path); }), "Temporary map removed");
+            MapDocument played;
+            require(played.openMap(capture, error), qPrintable(error));
+            require(played.playerStart().position == (camera ? QPoint(512, -1024) : expected), "Playtest XY");
+            require(played.playerStart().angle == (camera ? 90 : 180), "Playtest direction");
+            require(played.playerStart().z == (camera ? -4096 : -5120), "Playtest height");
+            require(played.sectors()[0].floorz == 1024, "Included unsaved edit");
+            require(editor->document() == before && editor->hasUnsavedChanges()
+                    && editor->undoStack()->index() == history, "Playtest preserves document and history");
+        }
+        return 0;
+    }
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--sprite-slopes") {
         auto fixture = room;
         for (int i = 0; i < 3; ++i) {

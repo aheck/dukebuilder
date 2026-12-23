@@ -21,6 +21,8 @@ private slots:
     void testPlacement();
     void testSlopedFloor();
     void testEmptyMap();
+    void testPlaytestPlacement();
+    void testPlaytestLayers();
 };
 
 void PreviewCameraTest::testPlacement_data()
@@ -60,6 +62,44 @@ void PreviewCameraTest::testSlopedFloor()
     document.setSector(0, sector);
     QVERIFY2(placePreviewCamera(document, {1024, 1024}, error), "sloped start");
     QVERIFY2(std::abs(document.playerStart().z - (-3584)) < 1, "slope height");
+}
+
+void PreviewCameraTest::testPlaytestPlacement()
+{
+    auto document = room();
+    document.setPlayerStartAngle(90);
+    auto sector = document.sectors()[0];
+    sector.floorstat = 2;
+    sector.floorheinum = 256;
+    document.setSector(0, sector);
+    QString error;
+    const auto original = document;
+    QVERIFY(!placePlaytestStart(document, {-10, 500}, std::nullopt, error));
+    QVERIFY(!placePlaytestStart(document, {0.1, 500}, std::nullopt, error));
+    QVERIFY(!placePlaytestStart(document, {512, 512}, -9000, error));
+    QVERIFY(document == original);
+    QVERIFY(placePlaytestStart(document, {537.8, 1024}, std::nullopt, error));
+    QCOMPARE(document.playerStart().position, QPointF(538, 1024));
+    QCOMPARE(document.playerStart().z, -3584.0);
+    QCOMPARE(document.playerStart().angle, 90.0);
+    document.setSectorCeilingZ(0, -256);
+    QVERIFY(!placePlaytestStart(document, {512, 512}, std::nullopt, error));
+}
+
+void PreviewCameraTest::testPlaytestLayers()
+{
+    auto document = room();
+    QString error;
+    const auto below = document.extendTror(0, true, 16384, error);
+    QVERIFY2(below, qPrintable(error));
+    const QPointF point(100, 200);
+    QVERIFY(!placePlaytestStart(document, point, std::nullopt, error));
+    QVERIFY(!placePlaytestStart(document, point, std::nullopt, error, std::set<MapDocument::SectorId>{}));
+    QVERIFY(placePlaytestStart(document, point, std::nullopt, error, std::set<MapDocument::SectorId>{0}));
+    QCOMPARE(document.playerStart().sectorId.value(), 0u);
+    QVERIFY(placePlaytestStart(document, point, 5120, error));
+    QCOMPARE(document.playerStart().sectorId.value(), *below);
+    QCOMPARE(document.playerStart().z, 5120.0);
 }
 
 void PreviewCameraTest::testEmptyMap()

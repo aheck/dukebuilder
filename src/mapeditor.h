@@ -255,6 +255,8 @@ public:
     void setSelectedProperty(Property property, qreal value);
     void setSelectedWallSide(bool reversed);
     void setStatusCallback(std::function<void(const QString &)> callback);
+    /** @brief Last unsnapped map position, retained while the pointer is over a menu. */
+    std::optional<QPointF> lastCursorPosition() const { return m_lastCursorPosition; }
     void setCursorStatusCallback(std::function<void(const QString &)> callback);
 
 protected:
@@ -347,6 +349,7 @@ private:
     bool m_consumeLeftRelease = false;
     enum class AxisConstraint { None, X, Y };
     AxisConstraint m_axisConstraint = AxisConstraint::None;
+    std::optional<QPointF> m_lastCursorPosition;
     QPoint m_axisPointer;
     QPointF m_axisPivotOrigin;
     std::optional<QPointF> axisOrigin() const;
