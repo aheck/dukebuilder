@@ -1,6 +1,5 @@
 #include "gui_test_logging.h"
-#include "mainwindow.h"
-#include "mapeditor.h"
+#include "mainwindow_test.h"
 #include "mapsave.h"
 #include "recovery.h"
 
@@ -14,38 +13,14 @@
 #include <QDataStream>
 #include <QtPlugin>
 #include <QMenu>
-#include <QMessageBox>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
-#include <QtTest/QTest>
 
 #ifdef DUKE_BUILDER_STATIC_MINIMAL_PLUGIN
 Q_IMPORT_PLUGIN(QMinimalIntegrationPlugin)
 #endif
-
-class MainWindowTest : public QObject {
-    Q_OBJECT
-
-private slots:
-    void initTestCase();
-    void init();
-    void cleanup();
-    void testExtrudeWallFromMenu();
-    void testSavePendingProperty();
-    void testDocumentReplacement_data();
-    void testDocumentReplacement();
-    void testDestroyDuringPreview();
-
-private:
-    void saveInitialRoom(const QString &source);
-    void editFloorHeight();
-
-    QTemporaryDir settings;
-    std::unique_ptr<MainWindow> window;
-    MapEditor *editor = nullptr;
-};
 
 void MainWindowTest::initTestCase()
 {
@@ -62,16 +37,10 @@ void MainWindowTest::init()
     // Use a unique application name so startup never sees another session's recovery files.
     QApplication::setApplicationName(QDir(settings.path()).dirName() + "-" + QTest::currentTestFunction()
                                      + QTest::currentDataTag());
-    window = std::make_unique<MainWindow>();
-    window->show();
-    QVERIFY(QTest::qWaitForWindowExposed(window.get()));
-    for (auto *view : window->findChildren<QGraphicsView *>()) {
-        if (auto *map = dynamic_cast<MapEditor *>(view)) {
-            editor = map;
-            break;
-        }
+    startWindow();
+    if (QTest::currentTestFailed()) {
+        return;
     }
-    QVERIFY(editor);
     editor->setGridSize(256);
     editor->setZoomPercent(200);
     editor->centerOn(768, 512);
@@ -84,6 +53,21 @@ void MainWindowTest::init()
     }
     QCOMPARE(editor->document().sectors().size(), 1u);
     QVERIFY(editor->hasUnsavedChanges());
+}
+
+void MainWindowTest::startWindow()
+{
+    editor = nullptr;
+    window = std::make_unique<MainWindow>();
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+    for (auto *view : window->findChildren<QGraphicsView *>()) {
+        if (auto *map = dynamic_cast<MapEditor *>(view)) {
+            editor = map;
+            break;
+        }
+    }
+    QVERIFY(editor);
 }
 
 void MainWindowTest::cleanup()
@@ -141,13 +125,6 @@ void MainWindowTest::testDestroyDuringPreview()
     window.reset();
 }
 
-namespace {
-struct Reply {
-    QString title;
-    QMessageBox::StandardButton button = QMessageBox::NoButton;
-    QString path;
-};
-
 // Run an action synchronously while its nested dialog loops consume the expected replies.
 // Close unexpected dialogs too, so a changed prompt produces a failure instead of a hang.
 QString runWithDialogs(QList<Reply> replies, const std::function<void()> &action)
@@ -195,6 +172,7 @@ QString runWithDialogs(QList<Reply> replies, const std::function<void()> &action
     return error;
 }
 
+namespace {
 enum Operation { New, Open, Recent, Archive, Close };
 enum Scenario { Save, Discard, Cancel, CancelSaveAs, SaveFailure, InvalidMap, CancelOpen, EditProperty };
 }
@@ -445,5 +423,3 @@ int main(int argc, char **argv)
     MainWindowTest tests;
     return QTest::qExec(&tests, argc, argv);
 }
-
-#include "mainwindow_test.moc"

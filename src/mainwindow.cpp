@@ -323,6 +323,7 @@ MainWindow::MainWindow(QWidget *parent)
     editorToolBar->insertSeparator(gridAction);
 
     auto *saveAsAction = fileMenu->addAction("Save &As...");
+    saveAsAction->setObjectName("saveAsAction");
     saveAsAction->setShortcut(QKeySequence::SaveAs);
     connect(saveAsAction, &QAction::triggered, this, [saveMap] { saveMap(true); });
 
@@ -347,7 +348,9 @@ MainWindow::MainWindow(QWidget *parent)
     auto *editMenu = menuBar()->addMenu("&Edit");
     editMenu->setObjectName("editMenu");
     auto *undoAction = editMenu->addAction("Undo");
+    undoAction->setObjectName("undoAction");
     auto *redoAction = editMenu->addAction("Redo");
+    redoAction->setObjectName("redoAction");
     undoAction->setShortcuts(QKeySequence::Undo);
     redoAction->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y),
                               QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
@@ -366,6 +369,7 @@ MainWindow::MainWindow(QWidget *parent)
     updateHistory();
     editMenu->addSeparator();
     auto *moveAction = editMenu->addAction(toolbarIcon(ToolbarSymbol::Move), "Move selection");
+    moveAction->setObjectName("moveAction");
     moveAction->setShortcut(QKeySequence(Qt::Key_M));
     moveAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     moveAction->setAutoRepeat(false);
@@ -805,6 +809,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *testingMenu = menuBar()->addMenu("T&esting");
     auto *runMapAction = testingMenu->addAction("Run in eDuke32");
+    runMapAction->setObjectName("runMapAction");
     runMapAction->setShortcut(QKeySequence(Qt::Key_F9));
     auto *runHereAction = testingMenu->addAction("Run in eDuke32 from Cursor");
     // Some window managers reserve Ctrl+F9 for switching workspaces.
@@ -954,6 +959,7 @@ MainWindow::MainWindow(QWidget *parent)
     editor->addAction(spritesAction);
     connect(spritesAction, &QAction::toggled, editor, &MapEditor::setSpritesVisible);
     auto *toggle3D = viewMenu->addAction("3D Mode");
+    toggle3D->setObjectName("toggle3D");
     auto *trorPlanes = viewMenu->addAction("Show solid TROR planes");
     trorPlanes->setObjectName("showTrorPlanesAction");
     trorPlanes->setCheckable(true);
@@ -1188,6 +1194,7 @@ MainWindow::MainWindow(QWidget *parent)
     // A zero-delay callback can run before exposure, leaving the recovery
     // prompt behind the newly shown editor while it blocks all editor input.
     auto *recoveryTimer = new QTimer(this);
+    recoveryTimer->setObjectName("recoveryTimer");
     recoveryTimer->setInterval(50);
     connect(recoveryTimer, &QTimer::timeout, this, [this, editor, recoveryTimer] {
         if (!isVisible() || !windowHandle() || !windowHandle()->isExposed()) return;

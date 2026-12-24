@@ -133,6 +133,13 @@ mapsave_test = executable(
 # Allow slower debug/sanitizer builds on hosted runners to finish these fixtures.
 test('mapsave', mapsave_test, suite: ['integration', 'persistence'], timeout: 120)
 
+roundtrip_moc = qt6_module.compile_moc(sources: 'tests/integration/map_roundtrip_test.cpp')
+roundtrip_test = executable('map-roundtrip-test',
+  ['tests/integration/map_roundtrip_test.cpp', roundtrip_moc, 'src/mapsave.cpp', 'src/mapload.cpp', 'src/mapdocument.cpp'],
+  include_directories: [include_directories('src'), libduke_inc],
+  dependencies: app_dependencies + [qt_test])
+test('map-roundtrip', roundtrip_test, suite: ['integration', 'persistence'], timeout: 120)
+
 tror_moc = qt6_module.compile_moc(sources: 'tests/integration/tror_test.cpp')
 tror_test = executable('tror-test',
   ['tests/integration/tror_test.cpp', tror_moc, 'src/mapdocument.cpp', 'src/mapload.cpp', 'src/mapsave.cpp',
@@ -199,6 +206,15 @@ mapeditor_drawing_test = executable('mapeditor-drawing-test',
   cpp_args: grp_test_args,
   dependencies: grp_test_dependencies + [qt_test])
 test('mapeditor-drawing', mapeditor_drawing_test, suite: ['integration', 'gui'], env: gui_test_environment)
+
+sequences_moc = qt6_module.compile_moc(sources: 'tests/integration/geometry_sequences_test.cpp')
+sequences_test = executable('geometry-sequences-test',
+  ['tests/integration/geometry_sequences_test.cpp', sequences_moc, 'src/mapeditor.cpp',
+   'src/mapdocument.cpp', 'src/mapload.cpp', 'src/mapsave.cpp'],
+  include_directories: gui_test_includes,
+  cpp_args: grp_test_args,
+  dependencies: grp_test_dependencies + [qt_test])
+test('geometry-sequences', sequences_test, suite: ['integration', 'gui'], env: gui_test_environment)
 
 mapeditor_trorlayers_moc = qt6_module.compile_moc(sources: 'tests/integration/mapeditor_trorlayers_test.cpp')
 mapeditor_trorlayers_test = executable('mapeditor-trorlayers-test',
@@ -336,13 +352,15 @@ walltexturealignment_test = executable('walltexturealignment-test',
 test('walltexturealignment', walltexturealignment_test, suite: ['unit'])
 
 # Exercise the real menus and document lifecycle without a desktop or game data.
-mainwindow_moc = qt6_module.compile_moc(sources: 'tests/integration/mainwindow_test.cpp')
+mainwindow_moc = qt6_module.compile_moc(headers: 'tests/integration/mainwindow_test.h')
 mainwindow_test = executable('mainwindow-test',
-  ['tests/integration/mainwindow_test.cpp', mainwindow_moc] + app_sources + tutorial_resources + icon_resources,
+  ['tests/integration/mainwindow_test.cpp', 'tests/integration/autosave_test.cpp',
+   'tests/integration/mapeditor_persistence_test.cpp', 'tests/integration/mapview3d_integration_test.cpp',
+   mainwindow_moc] + app_sources + tutorial_resources + icon_resources,
   cpp_args: grp_test_args,
   include_directories: gui_test_includes,
   dependencies: grp_test_dependencies + renderer_dependencies + [qt_test])
-test('mainwindow', mainwindow_test, suite: ['integration', 'gui'], env: gui_test_environment)
+test('mainwindow', mainwindow_test, suite: ['integration', 'gui', 'persistence'], env: gui_test_environment, timeout: 90)
 
 # Optional manual GPU smoke test: pass a DUKE3D.GRP path on a desktop display.
 executable('view3d-smoke',

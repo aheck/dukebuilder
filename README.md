@@ -668,7 +668,7 @@ to run all automated tests. Each test belongs to one primary suite.
 
 Two additional scripts select subsets of the integration tests. Use
 `./run-gui-tests.sh` for headless Qt workflows and `./run-persistence-tests.sh`
-for map serialization, TROR and recovery. Each script forwards arguments to
+for map serialization, TROR, recovery and the MainWindow suite. Each script forwards arguments to
 Meson, so `./run-unit-tests.sh --list` lists the unit tests. On platforms
 without Bash, use `meson test -C build --suite gui` or substitute another
 suite name.
@@ -676,6 +676,34 @@ suite name.
 Test sources live in `tests/unit`, `tests/integration` and `tests/system`.
 Shared test helpers live in `tests/fixtures`. Run the optional 3D smoke test
 separately on a desktop with `./build/view3d-smoke /path/to/DUKE3D.GRP`.
+
+### Integration checks
+
+The MainWindow tests exercise save and recovery dialogs, interrupted sessions,
+property edits, shortcuts and the callbacks that transfer 3D edits into the
+document. They also verify that a failed 3D startup returns to the editor.
+Rendering and picking require the desktop smoke test.
+
+The geometry sequence tests replay undo and redo after each operation, including
+200 edits with a fixed random seed. Run a specific group with Meson.
+
+```sh
+meson test -C build geometry-sequences map-roundtrip --print-errorlogs
+meson test -C build mainwindow --test-args="testStartupRecovery testPartialSaveAndRetry"
+```
+
+The round-trip tests generate fixtures for effects, holes, overlapping rooms,
+TROR and large maps. To check local maps too, pass their paths before any Qt
+Test arguments.
+
+```sh
+./build/map-roundtrip-test /path/to/maps/*.MAP
+```
+
+The test writes temporary copies, reopens them and compares the imported
+document both unchanged and after one floor texture edit. It reports import
+errors, strict export validation failures and changes to unrelated map data.
+Local maps are optional and are never overwritten.
 
 ## Continuous integration
 

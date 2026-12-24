@@ -201,11 +201,41 @@ private slots:
     void testSelectionAndHistory();
     void testBatchAppendAndContextMenu();
     void testArchivePreviews();
+    void testInvalidArchivePreservesSession();
 };
 
 void GrpFileManagerWindowTest::initTestCase()
 {
     configureGuiTestPlatform();
+}
+
+void GrpFileManagerWindowTest::testInvalidArchivePreservesSession()
+{
+    GrpManagerFixture fixture;
+    fixture.createArchive();
+    const auto original = read(fixture.archive);
+    const auto history = fixture.history->index();
+    const auto path = fixture.path("broken.grp");
+    auto badMagic = original;
+    badMagic[0] = 'X';
+    for (const auto &data : {badMagic, original.left(10), original.chopped(1)}) {
+        write(path, data);
+        bool warned = false;
+        QTimer responder;
+        connect(&responder, &QTimer::timeout, [&] {
+            if (auto *message = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                warned = message->icon() == QMessageBox::Critical;
+                message->accept();
+            }
+        });
+        responder.start(5);
+        QVERIFY(!GrpFileManagerTest::load(fixture.window, path));
+        QVERIFY(warned);
+        QCOMPARE(fixture.list->topLevelItemCount(), 4);
+        QCOMPARE(fixture.history->index(), history);
+        QVERIFY(!GrpFileManagerTest::dirty(fixture.window));
+        QCOMPARE(read(fixture.archive), original);
+    }
 }
 
 void GrpFileManagerWindowTest::testAppendConflicts()
