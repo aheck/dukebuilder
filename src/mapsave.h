@@ -2,6 +2,7 @@
 #include <QString>
 class MapDocument;
 #include <cstddef>
+#include <vector>
 
 struct MapCheckResult {
     enum class Target { Map, Sector, Wall, Sprite, PlayerStart, Drawing };
@@ -14,6 +15,21 @@ struct MapCheckResult {
 // Runs exactly the export validation, without writing a file. Reports the first
 // blocker; callers can navigate to its editor object and check again after fixing.
 MapCheckResult checkMap(const MapDocument &document);
+
+struct MultiplayerTargets {
+    int dukeMatch = 0;
+    int cooperative = 0;
+};
+
+struct MultiplayerReport {
+    MapCheckResult validation;
+    QString summary;
+    std::vector<MapCheckResult> issues;
+};
+
+/** Run save validation, then inspect standard Duke starts for each requested
+ * player count (zero disables that mode). Issues never prevent export. */
+MultiplayerReport checkMultiplayer(const MapDocument &document, MultiplayerTargets targets);
 
 // Export a validated Build map: version 7 when its limits suffice, otherwise 8.
 // Failure leaves the destination intact

@@ -14,6 +14,8 @@
 #include <QDataStream>
 #include <QtPlugin>
 #include <QMenu>
+#include <QListWidget>
+#include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -80,6 +82,51 @@ void MainWindowTest::cleanup()
         QVERIFY(QFile::remove(path));
     }
     QDir().rmpath(directory);
+}
+
+void MainWindowTest::testMultiplayerValidation()
+{
+    MapDocument document;
+    QVERIFY(document.addPolyline({{0, 0}, {2048, 0}, {2048, 2048}, {0, 2048}}, true));
+    document.setPlayerStartPosition({512, 512});
+    document.setSectorCeilingZ(0, -16384);
+    const auto id = document.addSprite({2000, 500});
+    document.setSpriteTexture(id, 1405);
+    editor->recoverDocument(document, {});
+
+    auto *check = window->findChild<QAction *>("checkMapAction");
+    QVERIFY(check);
+    bool enabled = false;
+    for (auto *menu : window->findChildren<QMenu *>()) {
+        if (menu->title() == "DukeMatch") {
+            QVERIFY(menu->actions().first()->isChecked());
+            menu->actions().last()->trigger();
+            enabled = true;
+        }
+    }
+    QVERIFY(enabled);
+    bool navigated = false;
+    QTimer::singleShot(0, window.get(), [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) {
+            return;
+        }
+        auto *list = dialog->findChild<QListWidget *>();
+        for (auto *button : dialog->findChildren<QPushButton *>()) {
+            if (button->text() == "Show in Map" && list && list->count() == 2 && !button->isEnabled()) {
+                list->setCurrentRow(1);
+                if (button->isEnabled()) {
+                    navigated = true;
+                    button->click();
+                    return;
+                }
+            }
+        }
+        dialog->reject();
+    });
+    check->trigger();
+    QVERIFY(navigated);
+    QCOMPARE(editor->scene()->selectedItems().size(), 1);
 }
 
 void MainWindowTest::testExtrudeWallFromMenu()

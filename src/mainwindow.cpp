@@ -34,6 +34,8 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QLabel>
+#include <QListWidget>
+#include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -998,26 +1000,79 @@ MainWindow::MainWindow(QWidget *parent)
     checkMapAction->setObjectName("checkMapAction");
     checkMapAction->setShortcut(QKeySequence(Qt::Key_F4));
     checkMapAction->setAutoRepeat(false);
+    auto *multiplayerMenu = toolsMenu->addMenu("Multiplayer Validation");
+    const auto playerCounts = [multiplayerMenu](const QString &name) {
+        auto *menu = multiplayerMenu->addMenu(name);
+        auto *group = new QActionGroup(menu);
+        for (int count : {0, 2, 3, 4, 5, 6, 7, 8}) {
+            auto *action = menu->addAction(count ? QString("%1 players").arg(count) : "Off");
+            action->setCheckable(true);
+            action->setData(count);
+            group->addAction(action);
+            action->setChecked(count == 0);
+        }
+        return group;
+    };
+    auto *dukeMatch = playerCounts("DukeMatch");
+    auto *cooperative = playerCounts("Cooperative");
     connect(checkMapAction, &QAction::triggered, this, [=] {
         if (editor->isVisible()) editor->setFocus(); // Commit property cell edits.
-        MapCheckResult result;
+        MultiplayerReport report;
+        auto &result = report.validation;
         if (!editor->canAutosave()) {
             result.message = "Finish the current drag before checking the map.";
         } else if (!editor->drawingPoints().empty()) {
             result.target = MapCheckResult::Target::Drawing;
             result.message = "Finish or cancel the current drawing before checking the map.";
-        } else result = checkMap(editor->document());
-        QMessageBox dialog(result.valid ? QMessageBox::Information : QMessageBox::Warning,
-            "Check Map", result.message, QMessageBox::Close, this);
-        dialog.setTextFormat(Qt::PlainText);
-        QPushButton *show = nullptr;
-        if (!result.valid) {
-            dialog.setInformativeText("Checking stops at the first error. Fix it, then run Check Map again (F4).");
-            if (result.target != MapCheckResult::Target::Map)
-                show = dialog.addButton("Show in Map", QMessageBox::ActionRole);
+        } else {
+            report = checkMultiplayer(editor->document(), {dukeMatch->checkedAction()->data().toInt(),
+                                                         cooperative->checkedAction()->data().toInt()});
         }
-        view3D->runModal([&] { dialog.exec(); });
-        if (show && dialog.clickedButton() == show) {
+
+        // Save blockers take precedence. Multiplayer findings are advisory
+        // and can be inspected individually without changing the map.
+        bool navigate = false;
+        if (report.issues.empty()) {
+            QMessageBox dialog(result.valid ? QMessageBox::Information : QMessageBox::Warning,
+                "Check Map", result.message, QMessageBox::Close, this);
+            dialog.setTextFormat(Qt::PlainText);
+            QPushButton *show = nullptr;
+            if (!result.valid) {
+                dialog.setInformativeText("Checking stops at the first error. Fix it, then run Check Map again (F4).");
+                if (result.target != MapCheckResult::Target::Map) {
+                    show = dialog.addButton("Show in Map", QMessageBox::ActionRole);
+                }
+            } else if (!report.summary.isEmpty()) {
+                dialog.setInformativeText(report.summary + "No multiplayer issues found.");
+            }
+            view3D->runModal([&] { dialog.exec(); });
+            navigate = show && dialog.clickedButton() == show;
+        } else {
+            QDialog dialog(this);
+            dialog.setWindowTitle("Check Map");
+            auto *layout = new QVBoxLayout(&dialog);
+            layout->addWidget(new QLabel(report.summary, &dialog));
+            layout->addWidget(new QLabel("Save validation passed. Multiplayer findings do not block saving.", &dialog));
+            auto *list = new QListWidget(&dialog);
+            layout->addWidget(list);
+            for (const auto &issue : report.issues) {
+                list->addItem(issue.message);
+            }
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+            layout->addWidget(buttons);
+            auto *show = buttons->addButton("Show in Map", QDialogButtonBox::ActionRole);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            connect(show, &QPushButton::clicked, &dialog, &QDialog::accept);
+            connect(list, &QListWidget::currentRowChanged, &dialog, [&](int row) {
+                show->setEnabled(row >= 0 && report.issues[row].target != MapCheckResult::Target::Map);
+            });
+            list->setCurrentRow(0);
+            view3D->runModal([&] { navigate = dialog.exec() == QDialog::Accepted; });
+            if (navigate) {
+                result = report.issues[list->currentRow()];
+            }
+        }
+        if (navigate) {
             if (view3D->isVisible()) leave3D();
             using Target = MapCheckResult::Target;
             const auto mode = result.target == Target::Drawing ? MapEditor::Mode::Draw

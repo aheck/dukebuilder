@@ -309,6 +309,21 @@ have no object to select. A successful check confirms that save validation
 passes; it does not simulate gameplay or validate the behavior of tagged effects.
 Checking does not change map data or undo history.
 
+For multiplayer maps, choose **Tools → Multiplayer Validation** and set
+DukeMatch and Cooperative independently to Off or 2–8 players. Both default
+to Off. Settings apply to all maps in the current window until changed or
+closed. Press **F4** to see the report after save validation passes.
+
+Each enabled mode counts the regular player start plus its own APLAYER sprites
+(tile 1405, lotag 0 for DukeMatch or 1 for Cooperative). Check Map flags missing
+starts, more than 16 total starts per mode, and unsupported APLAYER lotags.
+Select a location-specific finding and choose **Show in Map** to inspect it.
+
+The checks estimate standing clearance (10,240 Build Z units), wall clearance
+(164 map units), same-sector overlaps and hazardous floor textures. They use
+the saved geometry and cannot predict moving sectors or mod-specific behavior.
+Multiplayer findings never block saving.
+
 3D mode uses less restrictive preview validation: it retains field-range and
 reference checks but permits intersecting walls and imported effect geometry.
 Existing sprite sector membership is preserved for rendering. This lets maps

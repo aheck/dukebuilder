@@ -324,15 +324,132 @@ bool withBuildMap(const MapDocument &document, QString &error,
     return buildMap(document, error, consume, nullptr, validation);
 }
 
-MapCheckResult checkMap(const MapDocument &document)
+namespace {
+void inspectStarts(const DukeMapFile &map, MultiplayerTargets targets, MultiplayerReport &report)
 {
-    MapCheckResult result;
-    result.valid = buildMap(document, result.message, [](DukeMapFile &, QString &) { return true; }, &result, BuildMapValidation::Strict);
+    using Target = MapCheckResult::Target;
+    struct Start {
+        QPointF point;
+        int sector;
+        int z;
+        int mode;
+        std::size_t id;
+        QString label;
+    };
+    // The map header supplies one shared start. Only compare sprites that
+    // can appear together, even when both modes are being checked.
+    const std::array<int, 2> requested{targets.dukeMatch, targets.cooperative};
+    std::array<int, 2> counts{1, 1};
+    std::vector<Start> starts{{QPointF(map.posx, map.posy), map.cursectnum, map.posz, -1, 0, "Player start"}};
+    for (int i = 0; i < map.numsprites; ++i) {
+        const auto &sprite = *map.sprites[i];
+        if (sprite.picnum != 1405) {
+            continue;
+        }
+        const int mode = sprite.lotag;
+        const auto id = static_cast<std::size_t>(i);
+        if (mode < 0 || mode > 1) {
+            report.issues.push_back({false, QString("Warning: Sprite %1 has unsupported APLAYER lotag %2.")
+                .arg(i).arg(mode), Target::Sprite, id});
+        } else if (requested[mode]) {
+            ++counts[mode];
+            starts.push_back({QPointF(sprite.x, sprite.y), sprite.sectnum, sprite.z, mode, id,
+                              QString("Sprite %1").arg(i)});
+        }
+    }
+    for (int mode = 0; mode < 2; ++mode) {
+        if (!requested[mode]) {
+            continue;
+        }
+        const QString name = mode == 0 ? "DukeMatch" : "Cooperative";
+        report.summary += QString("%1: %2 starts for %3 players. ").arg(name).arg(counts[mode]).arg(requested[mode]);
+        if (counts[mode] < requested[mode]) {
+            report.issues.push_back({false, QString("Warning: Add %1 more %2 start(s).")
+                .arg(requested[mode] - counts[mode]).arg(name)});
+        } else if (counts[mode] > 16) {
+            report.issues.push_back({false, "Warning: " + name + " exceeds 16 classic starts including the player start."});
+        }
+    }
+
+    // Approximate a standing player in Build units. These checks are
+    // advisory because mods and moving sectors can change actual clearance.
+    constexpr double radius = 164;
+    constexpr double height = 40 * 256;
+    for (const auto &start : starts) {
+        const auto issue = [&](const QString &message) {
+            report.issues.push_back({false, message.arg(start.label),
+                start.mode < 0 ? Target::PlayerStart : Target::Sprite, start.id});
+        };
+        const auto &sector = *map.sectors[start.sector];
+        const auto vertex = [&](int index) {
+            return QPointF(map.walls[index]->x, map.walls[index]->y);
+        };
+        const auto origin = vertex(sector.wallptr);
+        const auto axis = vertex(map.walls[sector.wallptr]->point2) - origin;
+        const auto offset = start.point - origin;
+        const double slope = (axis.x()*offset.y() - axis.y()*offset.x()) / (256 * std::hypot(axis.x(), axis.y()));
+        const double floor = sector.floorz + ((sector.floorstat & 2) ? slope * sector.floorheinum : 0);
+        const double ceiling = sector.ceilingz + ((sector.ceilingstat & 2) ? slope * sector.ceilingheinum : 0);
+        if (start.z < ceiling || start.z > floor || floor - ceiling < height) {
+            issue("Error: %1 lacks vertical clearance or is outside the sector height.");
+        }
+        // FLOORSLIME, HURTRAIL, FLOORPLASMA and PURPLELAVA.
+        const int tile = sector.floorpicnum;
+        if (tile == 200 || tile == 859 || tile == 1082 || tile == 4240) {
+            issue("Warning: %1 is above a potentially damaging floor.");
+        }
+        for (int i = sector.wallptr; i < sector.wallptr + sector.wallnum; ++i) {
+            const auto &wall = *map.walls[i];
+            if (wall.nextsector >= 0 && !(wall.cstat & 1)) {
+                continue;
+            }
+            const auto a = vertex(i);
+            const auto edge = vertex(wall.point2) - a;
+            const double t = QPointF::dotProduct(start.point - a, edge) / QPointF::dotProduct(edge, edge);
+            const auto delta = start.point - (a + std::clamp(t, 0.0, 1.0) * edge);
+            if (QPointF::dotProduct(delta, delta) < radius * radius) {
+                issue("Error: %1 intersects a blocking wall.");
+                break;
+            }
+        }
+        for (const auto &other : starts) {
+            if (&other == &start) {
+                break;
+            }
+            if ((other.mode >= 0 && other.mode != start.mode) || other.sector != start.sector
+                || std::abs(double(other.z) - start.z) >= height) {
+                continue;
+            }
+            const auto delta = start.point - other.point;
+            if (QPointF::dotProduct(delta, delta) < 4 * radius * radius) {
+                issue("Warning: %1 overlaps " + other.label + ".");
+                break;
+            }
+        }
+    }
+}
+}
+
+MultiplayerReport checkMultiplayer(const MapDocument &document, MultiplayerTargets targets)
+{
+    MultiplayerReport report;
+    auto &result = report.validation;
+    result.valid = buildMap(document, result.message, [&](DukeMapFile &map, QString &) {
+        if (targets.dukeMatch || targets.cooperative) {
+            inspectStarts(map, targets, report);
+        }
+        return true;
+    }, &result, BuildMapValidation::Strict);
     if (result.valid) {
         result.target = MapCheckResult::Target::Map;
         result.message = "No errors found by Build map save validation.";
     }
-    return result;
+    return report;
+}
+
+MapCheckResult checkMap(const MapDocument &document)
+{
+    return checkMultiplayer(document, {}).validation;
 }
 
 bool saveBuildMap(const MapDocument &document, const QString &filename, QString &error)

@@ -21,6 +21,7 @@ private slots:
     void initTestCase();
     void init();
     void cleanup();
+    void testMultiplayerValidation();
     void testExtrudeWallFromMenu();
     void testSavePendingProperty();
     void testDocumentReplacement_data();

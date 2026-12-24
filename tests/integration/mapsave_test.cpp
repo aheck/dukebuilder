@@ -216,6 +216,7 @@ public:
     QStringList mapFiles;
 
 private slots:
+    void testMultiplayer();
     void testImportSpriteSlopes();
     void testRaisedBoxPortals();
     void testSubdivideImportedBox();
@@ -242,6 +243,60 @@ private slots:
     void testImportMap_data();
     void testImportMap();
 };
+
+void MapSaveTest::testMultiplayer()
+{
+    auto document = room();
+    document.setSectorCeilingZ(0, -16384);
+    QVERIFY(checkMultiplayer(document, {}).issues.empty());
+    const auto missing = checkMultiplayer(document, {2, 0});
+    QVERIFY(missing.validation.valid);
+    QCOMPARE(missing.issues.size(), 1u);
+    QCOMPARE(missing.issues.front().target, MapCheckResult::Target::Map);
+
+    // Different modes may share the same spawn location.
+    const auto addStart = [&](QPointF position, int tag) {
+        const auto id = document.addSprite(position);
+        auto sprite = document.sprites()[id];
+        sprite.texture = 1405;
+        sprite.lotag = tag;
+        sprite.z = 0;
+        document.setSprite(id, sprite);
+        return id;
+    };
+    addStart({600, 0}, 0);
+    addStart({600, 0}, 1);
+    QVERIFY(checkMultiplayer(document, {2, 2}).issues.empty());
+    const auto duplicate = addStart({601, 0}, 1);
+    QVERIFY(checkMultiplayer(document, {2, 0}).issues.empty());
+    auto report = checkMultiplayer(document, {2, 3});
+    QCOMPARE(report.issues.size(), 1u);
+    QCOMPARE(report.issues.front().id, duplicate);
+    QVERIFY(report.issues.front().message.contains("overlaps"));
+
+    const auto wall = addStart({-1000, 0}, 0);
+    addStart({-500, 500}, 42);
+    report = checkMultiplayer(document, {3, 0});
+    QCOMPARE(report.issues.size(), 2u);
+    QVERIFY(report.issues.front().message.contains("lotag"));
+    QCOMPARE(report.issues.back().id, wall);
+    QVERIFY(report.issues.back().message.contains("blocking wall"));
+
+    document.setSectorFloorTexture(0, 200);
+    document.setSectorCeilingZ(0, -8192);
+    report = checkMultiplayer(document, {3, 0});
+    QVERIFY(report.validation.valid);
+    QVERIFY(checkMap(document).valid);
+    QCOMPARE(report.issues.size(), 8u);
+    QCOMPARE(report.issues[1].target, MapCheckResult::Target::PlayerStart);
+    QVERIFY(report.issues[1].message.contains("clearance"));
+    QVERIFY(report.issues[2].message.contains("damaging"));
+
+    addStart({2000, 2000}, 0);
+    report = checkMultiplayer(document, {3, 0});
+    QVERIFY(!report.validation.valid);
+    QVERIFY(report.issues.empty());
+}
 
 void MapSaveTest::testImportSpriteSlopes()
 {
