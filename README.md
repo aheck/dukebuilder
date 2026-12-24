@@ -483,8 +483,6 @@ On Windows, select `eduke32.exe`; the launcher
 uses its absolute path and passes arguments directly through Qt, supporting
 spaces in both the executable and map paths without a command shell.
 
-Run geometry and map open/save regression tests with `meson test -C build`.
-
 ## Wall texture scale
 
 New walls use 16 horizontal map units per texture pixel (`xrepeat` is wall
@@ -656,6 +654,28 @@ Run it:
 ```sh
 ./build/dukebuilder
 ```
+
+## Running tests
+
+After configuring the `build` directory, use `./run-tests.sh` or `meson test -C build`
+to run all automated tests. Each test belongs to one primary suite.
+
+| Script | Meson suite | Coverage |
+| --- | --- | --- |
+| `./run-unit-tests.sh` | `unit` | Geometry, camera, textures, tags and launch arguments |
+| `./run-integration-tests.sh` | `integration` | GUI workflows, map files, recovery and bundled resources |
+| `./run-system-tests.sh` | `system` | Windows installer helper and Linux desktop integration |
+
+Two additional scripts select subsets of the integration tests. Use
+`./run-gui-tests.sh` for headless Qt workflows and `./run-persistence-tests.sh`
+for map serialization, TROR and recovery. Each script forwards arguments to
+Meson, so `./run-unit-tests.sh --list` lists the unit tests. On platforms
+without Bash, use `meson test -C build --suite gui` or substitute another
+suite name.
+
+Test sources live in `tests/unit`, `tests/integration` and `tests/system`.
+Shared test helpers live in `tests/fixtures`. Run the optional 3D smoke test
+separately on a desktop with `./build/view3d-smoke /path/to/DUKE3D.GRP`.
 
 ## Continuous integration
 
@@ -967,7 +987,7 @@ Installer behavior:
   `install-scope.ini` from the installation folder. No `.map` file association is
   registered because command-line map opening is not yet implemented.
 
-`python3 tests/windows_installer_test.py` checks payload validation and manifest
+`python3 tests/system/windows_installer_test.py` checks payload validation and manifest
 handling without Windows. The NSIS script has also been compiled with NSIS 3.11
 on Linux using synthetic test payloads; those are **not runnable Duke Builder
 releases**. Before distributing a real installer, test installation, 3D rendering,

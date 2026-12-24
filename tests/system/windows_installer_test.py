@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 meson_build = (ROOT / 'meson.build').read_text(encoding='utf-8')
 version_match = re.search(r"(?m)^\s*version:\s*'([^']+)'", meson_build)
 if version_match is None:
