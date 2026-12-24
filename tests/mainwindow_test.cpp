@@ -1,12 +1,17 @@
 #include "gui_test_logging.h"
 #include "mainwindow.h"
 #include "mapeditor.h"
+#include "mapsave.h"
 #include "recovery.h"
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QLineEdit>
+#include <QTreeWidget>
+#include <QDataStream>
 #include <QtPlugin>
 #include <QMenu>
 #include <QMessageBox>
@@ -28,10 +33,15 @@ private slots:
     void init();
     void cleanup();
     void testExtrudeWallFromMenu();
-    void testCancelNewMap();
+    void testSavePendingProperty();
+    void testDocumentReplacement_data();
+    void testDocumentReplacement();
     void testDestroyDuringPreview();
 
 private:
+    void saveInitialRoom(const QString &source);
+    void editFloorHeight();
+
     QTemporaryDir settings;
     std::unique_ptr<MainWindow> window;
     MapEditor *editor = nullptr;
@@ -50,7 +60,8 @@ void MainWindowTest::initTestCase()
 void MainWindowTest::init()
 {
     // Use a unique application name so startup never sees another session's recovery files.
-    QApplication::setApplicationName(QDir(settings.path()).dirName() + "-" + QTest::currentTestFunction());
+    QApplication::setApplicationName(QDir(settings.path()).dirName() + "-" + QTest::currentTestFunction()
+                                     + QTest::currentDataTag());
     window = std::make_unique<MainWindow>();
     window->show();
     QVERIFY(QTest::qWaitForWindowExposed(window.get()));
@@ -130,41 +141,306 @@ void MainWindowTest::testDestroyDuringPreview()
     window.reset();
 }
 
-void MainWindowTest::testCancelNewMap()
-{
-    auto *action = window->findChild<QAction *>("newMapAction");
-    auto *timer = window->findChild<QTimer *>("autosaveTimer");
-    QVERIFY(action && timer);
-    const auto original = editor->document();
-    const int history = editor->undoStack()->index();
-    QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
-    const auto snapshots = RecoveryFile::candidates(RecoveryFile::directory());
-    QCOMPARE(snapshots.size(), 1);
+namespace {
+struct Reply {
+    QString title;
+    QMessageBox::StandardButton button = QMessageBox::NoButton;
+    QString path;
+};
 
-    // Answer the real modal prompt inside its nested event loop.
-    bool cancelled = false;
+// Run an action synchronously while its nested dialog loops consume the expected replies.
+// Close unexpected dialogs too, so a changed prompt produces a failure instead of a hang.
+QString runWithDialogs(QList<Reply> replies, const std::function<void()> &action)
+{
+    QString error;
     QTimer responder;
-    responder.setSingleShot(true);
-    connect(&responder, &QTimer::timeout, [&cancelled] {
-        auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-        if (dialog && dialog->button(QMessageBox::Cancel)) {
-            cancelled = true;
-            dialog->button(QMessageBox::Cancel)->click();
-        } else if (dialog) {
-            dialog->reject();
+    QObject::connect(&responder, &QTimer::timeout, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) {
+            return;
+        }
+        if (!replies.empty() && replies.front().title == dialog->windowTitle()) {
+            const auto reply = replies.takeFirst();
+            if (auto *message = qobject_cast<QMessageBox *>(dialog)) {
+                if (auto *button = message->button(reply.button)) {
+                    button->click();
+                    return;
+                }
+            } else if (auto *file = qobject_cast<QFileDialog *>(dialog)) {
+                if (reply.path.isEmpty()) {
+                    file->reject();
+                } else {
+                    auto *name = file->findChild<QLineEdit *>("fileNameEdit");
+                    if (!name) {
+                        error = "Missing filename field";
+                        file->reject();
+                        return;
+                    }
+                    name->setText(reply.path);
+                    dialog->accept();
+                }
+                return;
+            }
+        }
+        if (error.isEmpty()) {
+            error = "Unexpected dialog or buttons in " + dialog->windowTitle();
+        }
+        dialog->reject();
+    });
+    responder.start(5);
+    action();
+    if (error.isEmpty() && !replies.empty()) {
+        error = "Missing dialog " + replies.front().title;
+    }
+    return error;
+}
+
+enum Operation { New, Open, Recent, Archive, Close };
+enum Scenario { Save, Discard, Cancel, CancelSaveAs, SaveFailure, InvalidMap, CancelOpen, EditProperty };
+}
+
+void MainWindowTest::saveInitialRoom(const QString &source)
+{
+    QSettings().setValue("files/lastMapDirectory", QFileInfo(source).absolutePath());
+    auto *save = window->findChild<QAction *>("saveAction");
+    QVERIFY(save);
+    const auto error = runWithDialogs({{"Save Build Map", QMessageBox::NoButton, source}}, [save] { save->trigger(); });
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(window->windowFilePath(), source);
+    QVERIFY(!editor->hasUnsavedChanges());
+}
+
+void MainWindowTest::editFloorHeight()
+{
+    window->activateWindow();
+    QApplication::processEvents();
+    auto *sectors = window->findChild<QAction *>("modeSectorsAction");
+    QVERIFY(sectors);
+    sectors->trigger();
+    editor->centerOn(512, 512);
+    QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(512, 512));
+    auto *tree = window->findChild<QTreeWidget *>("PropertiesControl");
+    QVERIFY(tree);
+    QVERIFY(!tree->findItems("Floor Z", Qt::MatchExactly).isEmpty());
+    tree->setFocus();
+    tree->editItem(tree->findItems("Floor Z", Qt::MatchExactly).front(), 1);
+    auto *edit = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+    QVERIFY(edit);
+    edit->selectAll();
+    QTest::keyClicks(edit, "512");
+    QVERIFY(!editor->hasUnsavedChanges());
+}
+
+void MainWindowTest::testSavePendingProperty()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const auto source = files.filePath("room.map");
+    saveInitialRoom(source);
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+    editFloorHeight();
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+
+    auto *save = window->findChild<QAction *>("saveAction");
+    QVERIFY(save);
+    QString error = runWithDialogs({}, [save] { save->trigger(); });
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    MapDocument disk;
+    QVERIFY2(disk.openMap(source, error), qPrintable(error));
+    QCOMPARE(disk.sectors().size(), 1u);
+    QCOMPARE(disk.sectors().front().floorz, 512);
+    QVERIFY(!editor->hasUnsavedChanges());
+    QVERIFY(editor->undoStack()->isClean());
+    editor->undo();
+    QCOMPARE(editor->document().sectors().front().floorz, 0);
+    QVERIFY(editor->hasUnsavedChanges());
+}
+
+void MainWindowTest::testDocumentReplacement_data()
+{
+    QTest::addColumn<int>("operation");
+    QTest::addColumn<int>("scenario");
+    const QStringList operations{"new", "open", "recent", "archive", "close"};
+    const QStringList scenarios{"save", "discard", "cancel", "cancelSaveAs", "saveFailure",
+                                "invalidMap", "cancelOpen", "editProperty"};
+    for (int op = New; op <= Close; ++op) {
+        for (int test = Save; test <= EditProperty; ++test) {
+            if ((test == InvalidMap && (op == New || op == Close)) || (test == CancelOpen && op != Open)) {
+                continue;
+            }
+            QTest::newRow(qPrintable(operations[op] + "-" + scenarios[test])) << op << test;
+        }
+    }
+}
+
+void MainWindowTest::testDocumentReplacement()
+{
+    QFETCH(int, operation);
+    QFETCH(int, scenario);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const auto source = files.filePath("original.map");
+    const auto target = files.filePath("replacement.map");
+    QString error;
+
+    // Save through MainWindow so the current filename and clean undo index are real.
+    const bool untitled = scenario == CancelSaveAs;
+    if (!untitled) {
+        saveInitialRoom(source);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+    }
+
+    // Give the replacement a distinct height so loading the wrong file is detectable.
+    auto replacement = editor->document();
+    replacement.setSectorFloorZ(0, 2048);
+    if (scenario == InvalidMap) {
+        QFile broken(target);
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        QCOMPARE(broken.write("invalid"), 7);
+    } else {
+        QVERIFY2(saveBuildMap(replacement, target, error), qPrintable(error));
+    }
+
+    QAction *action = nullptr;
+    QTreeWidget *members = nullptr;
+    if (operation == New || operation == Open) {
+        action = window->findChild<QAction *>(operation == New ? "newMapAction" : "openMapAction");
+    } else if (operation == Recent) {
+        auto *menu = window->findChild<QMenu *>("recentMenu");
+        QVERIFY(menu);
+        QSettings().setValue("files/recentMaps", QStringList{target});
+        menu->aboutToShow();
+        QVERIFY(!menu->actions().isEmpty());
+        action = menu->actions().front();
+    } else if (operation == Archive) {
+        // Load a one-member GRP through the file manager, including its validation path.
+        QFile map(target);
+        QVERIFY(map.open(QIODevice::ReadOnly));
+        QFile grp(files.filePath("rooms.grp"));
+        QVERIFY(grp.open(QIODevice::WriteOnly));
+        QDataStream out(&grp);
+        out.setByteOrder(QDataStream::LittleEndian);
+        out.writeRawData("KenSilverman", 12);
+        out << quint32(1);
+        const char memberName[12] = "ROOM.MAP";
+        out.writeRawData(memberName, sizeof(memberName));
+        out << quint32(map.size());
+        QCOMPARE(grp.write(map.readAll()), map.size());
+        grp.close();
+        auto *manager = window->findChild<QAction *>("grpFileManagerAction");
+        QVERIFY(manager);
+        manager->trigger();
+        auto *open = window->findChild<QAction *>("grpOpenAction");
+        QVERIFY(open);
+        error = runWithDialogs({{"Open GRP file", QMessageBox::NoButton, grp.fileName()}}, [open] { open->trigger(); });
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        members = open->parent()->findChild<QTreeWidget *>();
+        QVERIFY(members);
+        QCOMPARE(members->topLevelItemCount(), 1);
+        window->activateWindow();
+        editor->setFocus();
+        QApplication::processEvents();
+    }
+    if (operation != Archive && operation != Close) {
+        QVERIFY(action && action->isEnabled());
+    }
+
+    // A pending cell is the only change in this case. The command must commit it
+    // before checking whether an unsaved-changes prompt is needed.
+    if (scenario == EditProperty) {
+        editFloorHeight();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+    } else {
+        // Invert the room to force the normal save validator to reject the edit.
+        editor->setSectorHeight(0, true, scenario == SaveFailure ? -16384 : 512);
+        QVERIFY(editor->hasUnsavedChanges());
+    }
+    const auto original = editor->document();
+    const auto history = editor->undoStack()->index();
+    const auto filename = window->windowFilePath();
+    const auto title = window->windowTitle();
+    auto *timer = window->findChild<QTimer *>("autosaveTimer");
+    QVERIFY(timer && QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+    const auto snapshots = RecoveryFile::candidates(RecoveryFile::directory());
+    QCOMPARE(snapshots.size(), scenario == EditProperty ? 0 : 1);
+
+    // Archive members are validated before the prompt. Disk files are opened afterwards.
+    const bool invalidArchive = operation == Archive && scenario == InvalidMap;
+    const bool saving = scenario == Save || scenario == EditProperty;
+    const bool proceed = saving || scenario == Discard;
+    QList<Reply> replies;
+    if (!invalidArchive) {
+        const auto answer = scenario == Cancel ? QMessageBox::Cancel
+            : saving || scenario == CancelSaveAs || scenario == SaveFailure ? QMessageBox::Save
+                                                                           : QMessageBox::Discard;
+        replies.append({"Unsaved changes", answer, {}});
+    }
+    if (scenario == CancelSaveAs) {
+        replies.append({"Save Build Map", QMessageBox::NoButton, {}});
+    } else if (scenario == SaveFailure) {
+        replies.append({"Unable to save map", QMessageBox::Ok, {}});
+    } else if (operation == Open && (proceed || scenario == InvalidMap || scenario == CancelOpen)) {
+        replies.append({"Open Build Map", QMessageBox::NoButton, scenario == CancelOpen ? QString{} : target});
+    }
+    if (scenario == InvalidMap) {
+        replies.append({invalidArchive ? "Open archive map" : "Unable to open map", QMessageBox::Ok, {}});
+    }
+    error = runWithDialogs(replies, [&] {
+        if (operation == Close) {
+            window->close();
+        } else if (operation == Archive) {
+            members->itemDoubleClicked(members->topLevelItem(0), 0);
+        } else {
+            action->trigger();
         }
     });
-    responder.start(0);
-    action->trigger();
-    QVERIFY(cancelled);
-    QVERIFY(editor->document() == original);
-    QVERIFY(editor->hasUnsavedChanges());
-    QCOMPARE(editor->undoStack()->index(), history);
-    QVERIFY(QFile::exists(snapshots.front()));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Verify both the on-disk source and the live session after every decision.
+    if (!untitled) {
+        MapDocument disk;
+        QVERIFY2(disk.openMap(source, error), qPrintable(error));
+        QCOMPARE(disk.sectors().size(), 1u);
+        QCOMPARE(disk.sectors().front().floorz, saving ? 512 : 0);
+    }
+    QCOMPARE(window->isVisible(), !(operation == Close && proceed));
+    if (!proceed) {
+        QVERIFY(editor->document() == original);
+        QVERIFY(editor->hasUnsavedChanges());
+        QCOMPARE(window->windowFilePath(), filename);
+        QCOMPARE(window->windowTitle(), title);
+        QCOMPARE(editor->undoStack()->index(), history);
+        QCOMPARE(RecoveryFile::candidates(RecoveryFile::directory()), snapshots);
+        QVERIFY(timer->isActive());
+        return;
+    }
+    QVERIFY(RecoveryFile::candidates(RecoveryFile::directory()).empty());
+    if (operation == Close) {
+        QVERIFY(!timer->isActive());
+        return;
+    }
+    QCOMPARE(editor->undoStack()->count(), 0);
+    QCOMPARE(editor->hasUnsavedChanges(), operation == Archive);
+    QCOMPARE(window->windowFilePath(), operation == Open || operation == Recent ? target : QString{});
+    if (operation == New) {
+        QVERIFY(editor->document().sectors().empty());
+    } else {
+        QCOMPARE(editor->document().sectors().size(), 1u);
+        QCOMPARE(editor->document().sectors().front().floorz, 2048);
+    }
 }
 
 int main(int argc, char **argv)
 {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     MainWindowTest tests;
     return QTest::qExec(&tests, argc, argv);

@@ -191,9 +191,14 @@ MainWindow::MainWindow(QWidget *parent)
         return QDir::homePath();
     };
 
-    const auto saveMap = [this, editor, rememberMap, mapDirectory](bool saveAs) -> bool {
-        // Commit any active property edit before taking the export snapshot.
+    const auto commitPropertyEdit = [editor, propertiesPanel] {
         editor->setFocus();
+        // Property edits are queued to let Qt finish editing the tree item before
+        // rebuilding the panel. Apply them before checking dirty state or saving.
+        QCoreApplication::sendPostedEvents(propertiesPanel, QEvent::MetaCall);
+    };
+    const auto saveMap = [this, editor, rememberMap, mapDirectory, commitPropertyEdit](bool saveAs) -> bool {
+        commitPropertyEdit();
         QString filename = m_mapFilename;
         if (saveAs || filename.isEmpty()) {
             QFileDialog dialog(this, "Save Build Map", mapDirectory(), "Build maps (*.map *.MAP)");
@@ -220,9 +225,8 @@ MainWindow::MainWindow(QWidget *parent)
         return true;
     };
 
-    m_confirmUnsavedChanges = [this, editor, saveMap] {
-        // Finish editing the property cell before checking for changes.
-        editor->setFocus();
+    m_confirmUnsavedChanges = [this, editor, saveMap, commitPropertyEdit] {
+        commitPropertyEdit();
         if (!editor->hasUnsavedChanges()) return true;
         const auto answer = QMessageBox::warning(
             this, "Unsaved changes", "Do you want to save your changes?",
@@ -250,6 +254,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     auto *openMapAction = fileMenu->addAction("&Open Map");
+    openMapAction->setObjectName("openMapAction");
     openMapAction->setShortcut(QKeySequence::Open);
     const auto openMap = [this, editor, rememberMap](const QString &filename) {
         QString error;
@@ -273,6 +278,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     auto *recentMenu = fileMenu->addMenu("&Recent Files");
+    recentMenu->setObjectName("recentMenu");
     recentMenu->setToolTipsVisible(true);
     connect(recentMenu, &QMenu::aboutToShow, this, [this, recentMenu, openMap, confirmMapReplacement] {
         recentMenu->clear();
@@ -301,6 +307,7 @@ MainWindow::MainWindow(QWidget *parent)
     fileMenu->addSeparator();
 
     auto *saveAction = fileMenu->addAction("&Save");
+    saveAction->setObjectName("saveAction");
     saveAction->setShortcut(QKeySequence::Save);
     connect(saveAction, &QAction::triggered, this, [saveMap] { saveMap(false); });
 
@@ -709,6 +716,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     auto *toolsMenu = menuBar()->addMenu("&Tools");
     auto *grpFileManagerAction = toolsMenu->addAction("GRP File Manager");
+    grpFileManagerAction->setObjectName("grpFileManagerAction");
     connect(grpFileManagerAction, &QAction::triggered, this, [this, editor, confirmMapReplacement] {
         if (!m_grpFileManager) {
             m_grpFileManager = std::make_unique<GrpFileManagerWindow>(this);
