@@ -145,6 +145,15 @@ jobs:
           . ./conan-ci/conanrun.ps1
           meson test -C build-ci --no-rebuild --print-errorlogs
 
+      - name: Show MainWindow assertions on Windows
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $report = 'build-ci/meson-logs/mainwindow-qt.txt'
+          if (Test-Path $report) {
+            Get-Content $report
+          }
+
       - name: Upload build and test logs
         if: always()
         uses: actions/upload-artifact@v4

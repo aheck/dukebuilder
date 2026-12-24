@@ -1,3 +1,4 @@
+#include "gui_test_focus.h"
 #include "gui_test_logging.h"
 #include "mainwindow_test.h"
 #include "mapsave.h"
@@ -190,8 +191,8 @@ void MainWindowTest::saveInitialRoom(const QString &source)
 
 void MainWindowTest::editFloorHeight()
 {
-    window->activateWindow();
-    QApplication::processEvents();
+    activateGuiTestWindow(window.get());
+    QCOMPARE(QApplication::activeWindow(), window.get());
     auto *sectors = window->findChild<QAction *>("modeSectorsAction");
     QVERIFY(sectors);
     sectors->trigger();
@@ -203,7 +204,7 @@ void MainWindowTest::editFloorHeight()
     tree->setFocus();
     tree->editItem(tree->findItems("Floor Z", Qt::MatchExactly).front(), 1);
     auto *edit = qobject_cast<QLineEdit *>(QApplication::focusWidget());
-    QVERIFY(edit);
+    QVERIFY2(edit && tree->isAncestorOf(edit), "Floor Z must have keyboard focus before typing");
     edit->selectAll();
     QTest::keyClicks(edit, "512");
     QVERIFY(!editor->hasUnsavedChanges());
@@ -321,9 +322,8 @@ void MainWindowTest::testDocumentReplacement()
         members = open->parent()->findChild<QTreeWidget *>();
         QVERIFY(members);
         QCOMPARE(members->topLevelItemCount(), 1);
-        window->activateWindow();
+        activateGuiTestWindow(window.get());
         editor->setFocus();
-        QApplication::processEvents();
     }
     if (operation != Archive && operation != Close) {
         QVERIFY(action && action->isEnabled());

@@ -360,7 +360,13 @@ mainwindow_test = executable('mainwindow-test',
   cpp_args: grp_test_args,
   include_directories: gui_test_includes,
   dependencies: grp_test_dependencies + renderer_dependencies + [qt_test])
-test('mainwindow', mainwindow_test, suite: ['integration', 'gui', 'persistence'], env: gui_test_environment, timeout: 90)
+# Windows runners can lose Qt Test console output. Keep a second copy in the CI log artifact.
+mainwindow_args = []
+if host_machine.system() == 'windows'
+  mainwindow_args = ['-o', '-,txt', '-o', 'meson-logs/mainwindow-qt.txt,txt']
+endif
+test('mainwindow', mainwindow_test, suite: ['integration', 'gui', 'persistence'],
+  args: mainwindow_args, env: gui_test_environment, timeout: 90)
 
 # Optional manual GPU smoke test: pass a DUKE3D.GRP path on a desktop display.
 executable('view3d-smoke',

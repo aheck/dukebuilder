@@ -1,3 +1,4 @@
+#include "gui_test_focus.h"
 #include "gui_test_logging.h"
 #include "editor_fixture.h"
 #include "mapsave.h"
@@ -1039,16 +1040,8 @@ void MapEditorDrawingTest::testAxisConstraints()
         QDoubleSpinBox property(editor.viewport());
         property.move(0, 0);
         property.show();
-        QApplication::processEvents();
-        // This test sends input directly under the minimal platform plugin.
-        // Set Qt's active widget window explicitly: native activateWindow()
-        // is unreliable on headless Windows runners. The deprecated API is
-        // intentional here; its replacement requests native activation.
-        // The focus transfer under test still happens through the right drag.
-        QT_WARNING_PUSH
-        QT_WARNING_DISABLE_DEPRECATED
-        QApplication::setActiveWindow(&editor);
-        QT_WARNING_POP
+        // The right drag itself must transfer focus back to the editor.
+        activateGuiTestWindow(&editor);
         property.setFocus();
         QApplication::processEvents();
         QVERIFY2(property.hasFocus() || property.isAncestorOf(QApplication::focusWidget()),
