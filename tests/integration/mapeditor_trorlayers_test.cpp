@@ -25,6 +25,7 @@ private slots:
 
     void testTrorLayerSelectionAndActivation();
     void testBranchedTrorLayerGrouping();
+    void testBranchedTrorNavigation();
 };
 
 void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
@@ -80,18 +81,23 @@ void MapEditorTrorLayersTest::testTrorLayerSelectionAndActivation()
     QVERIFY2(editor.trorLayers().empty(), "New map resets layer context");
 }
 
-void MapEditorTrorLayersTest::testBranchedTrorLayerGrouping()
+static MapDocument branchedRooms()
 {
-    EditorFixture ui;
-    auto &editor = ui.editor;
-
     QString error;
     MapDocument branched;
     QVERIFY2(branched.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Branch first room");
     QVERIFY2(branched.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true), "Branch adjoining room");
     QVERIFY2(branched.extendTror(0, true, 8192, error).has_value(), "Branch first lower room");
     QVERIFY2(branched.extendTror(1, true, 8192, error).has_value(), "Branch second lower room");
-    editor.recoverDocument(branched, {});
+    return branched;
+}
+
+void MapEditorTrorLayersTest::testBranchedTrorLayerGrouping()
+{
+    EditorFixture ui;
+    auto &editor = ui.editor;
+
+    editor.recoverDocument(branchedRooms(), {});
     editor.setMode(MapEditor::Mode::Sectors);
     QVERIFY2(editor.setEditingScope(std::set<MapDocument::SectorId>{0, 1}), "Branch active layer");
     const auto layers = editor.trorLayers();
@@ -99,6 +105,44 @@ void MapEditorTrorLayersTest::testBranchedTrorLayerGrouping()
     QCOMPARE(layers.size(), 3u);
     QCOMPARE(layers[0].sectors, std::set<MapDocument::SectorId>({0, 1}));
     QCOMPARE(layers[0].below, std::set<MapDocument::SectorId>({2, 3}));
+}
+
+void MapEditorTrorLayersTest::testBranchedTrorNavigation()
+{
+    EditorFixture ui;
+    auto &editor = ui.editor;
+    const auto rooms = branchedRooms();
+    editor.recoverDocument(rooms, {});
+    editor.setMode(MapEditor::Mode::Sectors);
+    using Scope = std::set<MapDocument::SectorId>;
+    const Scope upper{0, 1};
+    QVERIFY(editor.setEditingScope(upper));
+    QVERIFY(editor.activateTrorLayer(2));
+    QVERIFY(editor.editingScope() == Scope{2});
+
+    // The upper layer is shared. Selecting its right room chooses the other branch.
+    editor.goTrorLayer(false);
+    QVERIFY(editor.editingScope() == upper);
+    editor.centerOn(1536, 512);
+    ui.click({1536, 512});
+    editor.goTrorLayer(true);
+    QVERIFY(editor.editingScope() == Scope{3});
+
+    ui.click({1536, 512});
+    editor.setSelectedProperty(MapEditor::Property::FloorShade, 12);
+    editor.goTrorLayer(false);
+    QVERIFY(editor.editingScope() == upper);
+    const auto edited = editor.document();
+    QCOMPARE(edited.sectors()[3].floorshade, 12);
+    QCOMPARE(edited.sectors()[2].floorshade, rooms.sectors()[2].floorshade);
+
+    // Undo returns to the branch where the edit was made.
+    editor.undo();
+    QVERIFY(editor.document() == rooms);
+    QVERIFY(editor.editingScope() == Scope{3});
+    editor.redo();
+    QVERIFY(editor.document() == edited);
+    QVERIFY(editor.editingScope() == Scope{3});
 }
 
 int main(int argc, char **argv)

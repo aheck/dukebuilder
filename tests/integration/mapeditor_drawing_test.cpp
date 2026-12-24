@@ -881,13 +881,16 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
 void MapEditorDrawingTest::testConnectSelectedTror_data()
 {
     QTest::addColumn<int>("first");
-    QTest::newRow("upper first") << 0;
-    QTest::newRow("lower first") << 1;
+    QTest::addColumn<bool>("confirm");
+    QTest::newRow("upper first") << 0 << true;
+    QTest::newRow("lower first") << 1 << true;
+    QTest::newRow("cancel") << 0 << false;
 }
 
 void MapEditorDrawingTest::testConnectSelectedTror()
 {
     QFETCH(int, first);
+    QFETCH(bool, confirm);
     EditorFixture ui;
     auto &editor = ui.editor;
     QString error;
@@ -895,6 +898,16 @@ void MapEditorDrawingTest::testConnectSelectedTror()
     QVERIFY2(rooms.extendTror(0, true, 8192, error) == 1, qPrintable(error));
     const auto linked = rooms;
     QVERIFY2(rooms.disconnectTror(0, true, error), qPrintable(error));
+    if (!confirm) {
+        // Joining would repurpose these fields for bunch IDs and wall links.
+        auto upper = rooms.sectors()[0];
+        upper.floorxpanning = 42;
+        rooms.setSector(0, upper);
+        const auto wall = upper.walls.front();
+        auto side = rooms.walls()[wall].forwardSide;
+        side.extra = 17;
+        rooms.setWallSide(wall, false, side);
+    }
     editor.recoverDocument(rooms, {});
     editor.setMode(MapEditor::Mode::Sectors);
 
@@ -910,12 +923,23 @@ void MapEditorDrawingTest::testConnectSelectedTror()
     }
     QVERIFY(editor.canJoinSelectedSectors());
 
-    QTimer::singleShot(0, &editor, [] {
+    bool prompted = false;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &editor, [&] {
         if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
-            dialog->button(QMessageBox::Yes)->click();
+            prompted = true;
+            dialog->button(confirm ? QMessageBox::Yes : QMessageBox::No)->click();
         }
     });
+    timer.start(0);
     editor.connectSelectedTror();
+    QVERIFY(prompted);
+    if (!confirm) {
+        QVERIFY(editor.document() == rooms);
+        QCOMPARE(editor.undoStack()->count(), 0);
+        return;
+    }
     QCOMPARE(editor.undoStack()->index(), 1);
     QVERIFY(editor.document() == linked);
     editor.undo();

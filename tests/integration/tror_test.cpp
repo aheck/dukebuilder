@@ -80,6 +80,9 @@ private slots:
     void testEditAndReconnectLinkedRooms();
     void testRejectIncompatibleConnections();
     void testDisconnectMiddleLayer();
+    void testSlopedTrorRoundTrip();
+    void testReuseDisconnectedBunch();
+    void testTrorBunchLimit();
     void testExtendCeiling();
     void testSplitReversePortal();
     void testExtendRoomWithHole();
@@ -342,6 +345,74 @@ void TrorTest::testDisconnectMiddleLayer()
     QCOMPARE(stack.verticalNeighbors(3, false), Neighbors{2});
     QVERIFY2(stack.validateTror(error), qPrintable(error));
     fixture.roundTrip(stack, 9);
+}
+
+void TrorTest::testSlopedTrorRoundTrip()
+{
+    TrorFixture fixture;
+    QString error;
+    auto rooms = TrorFixture::linkedRooms();
+    auto upper = rooms.sectors()[0];
+    upper.floorstat |= 2;
+    upper.floorheinum = 256;
+    rooms.setSector(0, upper);
+    rooms.setSectorCeilingZ(1, 1024);
+
+    // Check the actual plane on both sides, since a flat pair would also validate.
+    const auto verifyPlane = [&](const MapDocument &document) {
+        QVERIFY2(document.validateTror(error), qPrintable(error));
+        const auto &top = document.sectors()[0];
+        const auto &bottom = document.sectors()[1];
+        QVERIFY(top.floorBunch && top.floorBunch == bottom.ceilingBunch);
+        QVERIFY((top.floorstat & 2) && (bottom.ceilingstat & 2));
+        QCOMPARE(top.floorheinum, 256);
+        QCOMPARE(bottom.ceilingheinum, 256);
+        QCOMPARE(top.floorz, 1024);
+        QCOMPARE(bottom.ceilingz, 1024);
+    };
+    verifyPlane(rooms);
+    QVERIFY2(saveBuildMap(rooms, fixture.path, error), qPrintable(error));
+    MapDocument loaded;
+    QVERIFY2(loaded.openMap(fixture.path, error), qPrintable(error));
+    verifyPlane(loaded);
+}
+
+void TrorTest::testReuseDisconnectedBunch()
+{
+    QString error;
+    auto stack = TrorFixture::linkedRooms();
+    QVERIFY2(stack.extendTror(1, true, 8192, error) == 2, qPrintable(error));
+    const auto released = stack.sectors()[0].floorBunch;
+    QVERIFY2(stack.disconnectTror(0, true, error), qPrintable(error));
+    QVERIFY2(stack.extendTror(2, true, 8192, error) == 3, qPrintable(error));
+
+    // The old pair must stay detached when its ID moves below the surviving pair.
+    QVERIFY(released && stack.sectors()[2].floorBunch == released);
+    QVERIFY(stack.sectors()[3].ceilingBunch == released);
+    QVERIFY(stack.verticalNeighbors(0, true).empty());
+    QVERIFY(stack.verticalNeighbors(1, false).empty());
+    QCOMPARE(stack.verticalNeighbors(1, true), std::set<MapDocument::SectorId>{2});
+    QCOMPARE(stack.verticalNeighbors(2, true), std::set<MapDocument::SectorId>{3});
+    QCOMPARE(stack.verticalNeighbors(3, false), std::set<MapDocument::SectorId>{2});
+    QVERIFY2(stack.validateTror(error), qPrintable(error));
+}
+
+void TrorTest::testTrorBunchLimit()
+{
+    QString error;
+    auto stack = room();
+    for (MapDocument::SectorId id = 0; id < 256; ++id) {
+        QVERIFY2(stack.extendTror(id, true, 8192, error) == id + 1, qPrintable(error));
+    }
+
+    // Version 9 stores the bunch number in one byte.
+    const auto full = stack;
+    QVERIFY(!stack.extendTror(256, true, 8192, error));
+    QVERIFY2(error.contains("256"), qPrintable(error));
+    QVERIFY(stack == full);
+    QVERIFY2(stack.disconnectTror(0, true, error), qPrintable(error));
+    QVERIFY2(stack.extendTror(256, true, 8192, error) == 257, qPrintable(error));
+    QVERIFY2(stack.validateTror(error), qPrintable(error));
 }
 
 void TrorTest::testExtendCeiling()
