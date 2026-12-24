@@ -100,6 +100,11 @@ void ToolbarIconEngine::paint(QPainter *painter, const QRect &rect, QIcon::Mode 
         painter->setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap));
         painter->drawLine(QPointF(13, 17), QPointF(23, 17));
         painter->drawLine(QPointF(18, 12), QPointF(18, 22));
+    } else if (m_symbol == ToolbarSymbol::AddStart) {
+        painter->drawLine(QPointF(5, 3), QPointF(5, 21));
+        painter->setBrush(accent);
+        painter->drawPolygon(QPolygonF{{5, 3}, {21, 8}, {5, 13}});
+        painter->drawLine(QPointF(2, 21), QPointF(9, 21));
     } else if (m_symbol == ToolbarSymbol::Grid) {
         for (int coordinate : {4, 12, 20}) {
             painter->drawLine(QPointF(coordinate, 4), QPointF(coordinate, 20));

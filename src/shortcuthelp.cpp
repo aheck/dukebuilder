@@ -106,6 +106,8 @@ QString content(bool threeD)
             {"Ctrl + PageDown / PageUp", "Align selected sprites to their sector floor / ceiling. Matches slope and height as one undoable edit; also available in Tools."},
             {"Ctrl+C / Ctrl+V", "Copy selected sprites and paste duplicates one grid cell down and right. Requires Sprites mode."},
             {"A / Add sprite toolbar button", "In Sprites mode, add at the pointer with A, or click a placement point after using the toolbar. Choose a texture; cancelling the picker creates nothing."},
+            {"Add starting point (flag)", "Choose DukeMatch or Cooperative. Click to place, drag to aim, Escape to finish."},
+            {"Shift+right click", "In Sprites mode, add a sprite or multiplayer start, or move the player start here."},
             {"Right click empty space", "Create a sprite in Sprites mode."},
             {"Enter / Right click a sprite", "Choose the selected sprite’s texture with Enter, or right-click a sprite. Requires Sprites mode and one selected sprite for Enter."},
             {"O", "Stick one selected sprite to the nearest wall of its sector. Requires Sprites mode; preserves height and tags."},

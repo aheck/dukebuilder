@@ -34,6 +34,7 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QLabel>
+#include <QToolButton>
 #include <QListWidget>
 #include <QDialogButtonBox>
 #include <QLineEdit>
@@ -410,6 +411,24 @@ MainWindow::MainWindow(QWidget *parent)
     editorToolBar->addAction(mirrorHorizontalAction);
     editorToolBar->addAction(mirrorVerticalAction);
     editorToolBar->addAction(addSpriteAction);
+    auto *startButton = new QToolButton(editorToolBar);
+    startButton->setObjectName("addStartingPointButton");
+    startButton->setPopupMode(QToolButton::MenuButtonPopup);
+    startButton->setIconSize(editorToolBar->iconSize());
+    auto *startMenu = editMenu->addMenu("Add starting point");
+    startButton->setMenu(startMenu);
+    const auto addStartAction = [=](const QString &name, MapEditor::StartType type) {
+        auto *action = startMenu->addAction(toolbarIcon(ToolbarSymbol::AddStart), name);
+        action->setToolTip(name + " — click to place, drag to aim, Escape to finish");
+        connect(action, &QAction::triggered, editor, [=] {
+            startButton->setDefaultAction(action);
+            editor->placeStartingPoints(type);
+        });
+        return action;
+    };
+    startButton->setDefaultAction(addStartAction("Add DukeMatch starting point", MapEditor::StartType::DukeMatch));
+    addStartAction("Add cooperative starting point", MapEditor::StartType::Cooperative);
+    editorToolBar->addWidget(startButton);
     editMenu->addSeparator();
     auto *settingsAction = editMenu->addAction("&Settings");
     connect(settingsAction, &QAction::triggered, this, [this] {
@@ -653,6 +672,8 @@ MainWindow::MainWindow(QWidget *parent)
         for (auto *action : {rotateAction, mirrorHorizontalAction, mirrorVerticalAction})
             action->setEnabled(in2D && mode != MapEditor::Mode::Draw
                                && (!editor->scene()->selectedItems().empty() || editor->hasFloatingPaste()));
+        startButton->setEnabled(in2D);
+        startMenu->setEnabled(in2D);
         addSpriteAction->setEnabled(in2D && mode == MapEditor::Mode::Sprites);
     };
     editor->modeChanged = [=](MapEditor::Mode mode) {
@@ -1015,6 +1036,37 @@ MainWindow::MainWindow(QWidget *parent)
     };
     auto *dukeMatch = playerCounts("DukeMatch");
     auto *cooperative = playerCounts("Cooperative");
+    // Display the same shared player start and per-mode counts as Check Map.
+    auto *startCounts = new QLabel(this);
+    startCounts->setObjectName("startingPointCounts");
+    statusBar()->addPermanentWidget(startCounts);
+    startCounts->hide();
+    const auto updateStartCounts = [=] {
+        if (startCounts->isHidden()) {
+            return;
+        }
+        int match = 1;
+        int coop = 1;
+        for (const auto &sprite : editor->document().sprites()) {
+            if (sprite.texture == 1405) {
+                match += sprite.lotag == 0;
+                coop += sprite.lotag == 1;
+            }
+        }
+        const auto count = [](int total, QActionGroup *group) {
+            const int target = group->checkedAction()->data().toInt();
+            if (!target) {
+                return QString::number(total);
+            }
+            return QString("%1/%2%3").arg(total).arg(target).arg(total >= target ? " ✓" : "");
+        };
+        startCounts->setText(QString("DukeMatch %1    Co-op %2").arg(count(match, dukeMatch), count(coop, cooperative)));
+    };
+    editor->startPlacementChanged = [=](std::optional<MapEditor::StartType> type) {
+        startCounts->setVisible(type.has_value());
+        updateStartCounts();
+    };
+    connect(editor->undoStack(), &QUndoStack::indexChanged, startCounts, updateStartCounts);
     connect(checkMapAction, &QAction::triggered, this, [=] {
         if (editor->isVisible()) editor->setFocus(); // Commit property cell edits.
         MultiplayerReport report;

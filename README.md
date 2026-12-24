@@ -94,7 +94,17 @@ A level editor for Duke 3D built with Qt.
 - **Sprites mode:** right-click empty space to add a sprite; left-click or
   rubber-band to select; right-drag to move; press Enter with one sprite selected
   (or right-click a sprite) to choose its texture; Delete removes selected sprites.
-- **Player start:** the permanent arrow can be selected and right-dragged only
+- **Add starting point** (flag next to Add sprite, also in Edit) switches to
+  Sprites mode. Use its dropdown to choose DukeMatch (red DM) or Cooperative
+  (blue CO). The flag repeats the last choice. Click inside a sector to place
+  a floor-level start facing right, or drag to aim before releasing. Repeat
+  until Escape or right-click. The status bar counts the shared player start
+  and displays targets set under **Tools → Multiplayer Validation**.
+- **Shift+right-click** in Sprites mode opens a menu to add a sprite or either
+  multiplayer start, or move the regular player start to the clicked location.
+- Select a multiplayer start to edit its **Type**, coordinates and angle.
+  **Advanced** includes the original sprite fields, including custom lotags.
+- **Player start:** the permanent green P arrow can be selected and right-dragged only
   in Sprites mode; it has no selectable texture and is omitted from selections
   containing ordinary sprites.
 - **Alt:** temporarily disable snapping while placing or previewing a point.

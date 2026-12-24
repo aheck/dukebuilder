@@ -17,6 +17,7 @@ enum class ToolbarSymbol {
     Ceiling,
     Move,
     AddSprite,
+    AddStart,
     Rotate,
     MirrorHorizontal,
     MirrorVertical

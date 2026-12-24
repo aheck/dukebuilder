@@ -185,6 +185,10 @@ public:
     void pasteCopiedSectors();
     bool hasFloatingPaste() const { return m_floatingPaste.has_value(); }
     void addSprite();
+    enum class StartType { DukeMatch = 0, Cooperative = 1 };
+    /** Enter Sprites mode and repeatedly place starts of the given type until Escape. */
+    void placeStartingPoints(StartType type);
+    std::function<void(std::optional<StartType>)> startPlacementChanged;
     bool canJoinSelectedSectors() const;
     void joinSelectedSectors();
     std::function<void(bool)> joinAvailabilityChanged;
@@ -336,7 +340,15 @@ private:
     void finishPendingEdit();
     void finishKeyboardMove(bool cancel);
     void chooseSpriteTexture(MapDocument::SpriteId spriteId);
-    void createSpriteAt(const QPoint &position, bool disableSnapping, bool chooseTexture);
+    enum class Placement { Sprite, PickTexture, Multiplayer, Player };
+    void createSpriteAt(const QPoint &position, bool disableSnapping, Placement placement,
+                        StartType type = StartType::DukeMatch, qreal angle = 0);
+    void cancelStartPlacement();
+    qreal placementAngle(const QPoint &pointer) const;
+    void showPlacementMenu(const QPoint &pointer, bool disableSnapping);
+    std::optional<StartType> m_startType;
+    std::optional<QPoint> m_startPress;
+    bool m_startUnsnapped = false;
     QUndoStack m_undoStack;
     std::optional<Snapshot> m_beforeEdit;
     QString m_editLabel, m_editKey;

@@ -20,6 +20,7 @@
 #include <QFile>
 
 #include <QApplication>
+#include <QMenu>
 #include <QCursor>
 #include <QGraphicsEllipseItem>
 #include <QGraphicsLineItem>
@@ -476,6 +477,31 @@ private:
     bool m_hovered = false;
 };
 
+// Keep labels upright while the arrow follows Build's clockwise angle.
+void paintStart(QPainter *painter, int tag, qreal angle, bool selected, bool hovered, bool player = false)
+{
+    const QColor color = player ? QColor(88, 220, 118) : tag == 0 ? QColor(255, 103, 99)
+        : tag == 1 ? QColor(100, 177, 255) : QColor(205, 206, 214);
+    const QString label = player ? "P" : tag == 0 ? "DM" : tag == 1 ? "CO" : "?";
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QColor ink(20, 25, 34);
+    painter->setPen(QPen(selected ? selectedColor : hovered ? hoverColor : ink, selected || hovered ? 3 : 1.5));
+    painter->setBrush(color);
+    painter->save();
+    painter->rotate(angle);
+    painter->drawPolygon(QPolygonF{{10, -8}, {28, 0}, {10, 8}});
+    painter->restore();
+    painter->drawEllipse(QPointF(), 14, 14);
+    QFont font = painter->font();
+    font.setPixelSize(11);
+    font.setBold(true);
+    painter->setFont(font);
+    painter->setPen(ink);
+    painter->drawText(QRectF(-14, -14, 28, 28), Qt::AlignCenter, label);
+    painter->restore();
+}
+
 class SpriteItem final : public QGraphicsRectItem {
 public:
     explicit SpriteItem(const QImage &texture, qreal angle, QCache<QString, QPixmap> &paintCache)
@@ -486,6 +512,14 @@ public:
         rotation.rotate(m_angle);
         m_arrowBounds = rotation.mapRect(QRectF(24, -7, 13, 14)).toAlignedRect();
         setInteractive(false);
+    }
+
+    void setStartTag(int tag)
+    {
+        m_startTag = tag;
+        setToolTip(tag == 0 ? "DukeMatch starting point" : tag == 1 ? "Cooperative starting point"
+                                                               : "Custom multiplayer starting point");
+        update();
     }
 
     void setTexture(const QImage &texture)
@@ -529,6 +563,10 @@ protected:
 
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
     {
+        if (m_startTag) {
+            paintStart(painter, *m_startTag, m_angle, isSelected(), m_hovered);
+            return;
+        }
         const qreal dpr = painter->device()->devicePixelRatioF();
         const int state = isSelected() ? 2 : (m_hovered ? 1 : 0);
         const QColor color = isSelected() ? selectedColor : (m_hovered ? hoverColor : vertexColor);
@@ -591,6 +629,7 @@ private:
 
     QImage m_texture;
     QCache<QString, QPixmap> &m_paintCache;
+    std::optional<int> m_startTag;
     QRect m_arrowBounds;
     qreal m_angle = 0;
     bool m_hovered = false;
@@ -602,14 +641,10 @@ public:
     PlayerStartItem()
     {
         QPainterPath arrow;
-        arrow.moveTo(0.0, -13.0);
-        arrow.lineTo(8.0, -3.0);
-        arrow.lineTo(3.0, -3.0);
-        arrow.lineTo(3.0, 10.0);
-        arrow.lineTo(-3.0, 10.0);
-        arrow.lineTo(-3.0, -3.0);
-        arrow.lineTo(-8.0, -3.0);
-        arrow.closeSubpath();
+        arrow.setFillRule(Qt::WindingFill);
+        arrow.addEllipse(QPointF(), 15, 15);
+        arrow.addPolygon(QPolygonF{{-8, -10}, {0, -30}, {8, -10}});
+        setToolTip("Player start");
         setPath(arrow);
         setInteractive(false);
     }
@@ -643,9 +678,10 @@ protected:
 
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
     {
-        painter->setPen(cosmeticPen(QColor(24, 26, 31), 1.5));
-        painter->setBrush(isSelected() ? selectedColor : (m_hovered ? hoverColor : QColor(88, 220, 118)));
-        painter->drawPath(path());
+        painter->save();
+        painter->rotate(-rotation());
+        paintStart(painter, 0, rotation() - 90, isSelected(), m_hovered, true);
+        painter->restore();
     }
 
 private:
@@ -870,6 +906,7 @@ void MapEditor::finishPendingEdit()
     m_referenceCalibrating = false;
     m_referenceCalibrationStart.reset();
     finishTransform(true);
+    cancelStartPlacement();
     m_addingSprite = false;
     if (m_keyboardMove) {
         finishKeyboardMove(true);
@@ -1520,6 +1557,9 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
                 m_document.setSpriteHitag(spriteId, tag);
             } else {
                 m_document.setSpriteLotag(spriteId, tag);
+                if (sprite.texture == 1405) {
+                    spriteItem->setStartTag(tag);
+                }
             }
             // Tags do not affect sprite geometry. Keep the selected item and
             // let Qt finish committing the combo editor before rebuilding rows.
@@ -3215,6 +3255,14 @@ void MapEditor::finishTransform(bool cancel)
 void MapEditor::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
+    if (m_startPress) {
+        painter->save();
+        painter->translate(snappedPosition(*m_startPress, m_startUnsnapped));
+        painter->scale(1 / transform().m11(), 1 / transform().m22());
+        painter->setOpacity(0.85);
+        paintStart(painter, static_cast<int>(*m_startType), placementAngle(m_axisPointer), false, false);
+        painter->restore();
+    }
     paintReferenceHandles(painter);
     if (m_axisConstraint != AxisConstraint::None) {
         if (const auto origin = axisOrigin()) {
@@ -3419,6 +3467,63 @@ void MapEditor::finishKeyboardMove(bool cancel)
     }
 }
 
+void MapEditor::placeStartingPoints(StartType type)
+{
+    setMode(Mode::Sprites);
+    if (m_mode != Mode::Sprites || m_floatingPaste) {
+        return;
+    }
+    setFocus(Qt::OtherFocusReason);
+    setCursor(Qt::CrossCursor);
+    m_startType = type;
+    if (startPlacementChanged) {
+        startPlacementChanged(type);
+    }
+    reportStatus("Click to place, drag to aim, Escape to finish.");
+}
+
+void MapEditor::cancelStartPlacement()
+{
+    if (m_startType) {
+        m_startType.reset();
+        m_startPress.reset();
+        viewport()->update();
+        if (startPlacementChanged) {
+            startPlacementChanged(std::nullopt);
+        }
+        reportStatus("Starting point placement finished.");
+    }
+}
+
+qreal MapEditor::placementAngle(const QPoint &pointer) const
+{
+    if ((pointer - *m_startPress).manhattanLength() < QApplication::startDragDistance()) {
+        return 0;
+    }
+    // Snapping moves the origin, but should not skew the drag direction.
+    const auto delta = mapToScene(pointer) - mapToScene(*m_startPress);
+    return std::fmod(std::atan2(delta.y(), delta.x()) * 180 / std::acos(-1.0) + 360, 360);
+}
+
+void MapEditor::showPlacementMenu(const QPoint &pointer, bool disableSnapping)
+{
+    QMenu menu(this);
+    auto *sprite = menu.addAction("Add sprite…");
+    auto *match = menu.addAction("Add DukeMatch starting point");
+    auto *coop = menu.addAction("Add cooperative starting point");
+    menu.addSeparator();
+    auto *player = menu.addAction("Move player start here");
+    const auto *choice = menu.exec(viewport()->mapToGlobal(pointer));
+    if (choice == sprite) {
+        createSpriteAt(pointer, disableSnapping, Placement::PickTexture);
+    } else if (choice == match || choice == coop) {
+        createSpriteAt(pointer, disableSnapping, Placement::Multiplayer,
+                       choice == match ? StartType::DukeMatch : StartType::Cooperative);
+    } else if (choice == player) {
+        createSpriteAt(pointer, disableSnapping, Placement::Player);
+    }
+}
+
 void MapEditor::addSprite()
 {
     if (m_mode != Mode::Sprites) {
@@ -3429,7 +3534,7 @@ void MapEditor::addSprite()
     setFocus(Qt::OtherFocusReason);
     const QPoint pointer = viewport()->mapFromGlobal(QCursor::pos());
     if (viewport()->rect().contains(pointer)) {
-        createSpriteAt(pointer, QApplication::keyboardModifiers().testFlag(Qt::AltModifier), true);
+        createSpriteAt(pointer, QApplication::keyboardModifiers().testFlag(Qt::AltModifier), Placement::PickTexture);
     } else {
         m_addingSprite = true;
         setCursor(Qt::CrossCursor);
@@ -3437,7 +3542,8 @@ void MapEditor::addSprite()
     }
 }
 
-void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, bool chooseTexture)
+void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, Placement placement,
+                               StartType type, qreal angle)
 {
     const QPointF scenePosition = mapToScene(pointer);
     if (!m_scene->sceneRect().contains(scenePosition)) {
@@ -3453,18 +3559,41 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, bool
         reportStatus("Sprite placement is ambiguous or outside the editing scope. Choose a sector first.");
         return;
     }
-    Edit edit(this, "Create sprite");
-    m_editLabel = "Create sprite";
+    const bool multiplayer = placement == Placement::Multiplayer;
+    const bool chooseTexture = placement == Placement::PickTexture;
+    if ((multiplayer || placement == Placement::Player) && !sectorId) {
+        reportStatus("Choose a position inside a sector for the starting point.");
+        return;
+    }
+    if (placement == Placement::Player) {
+        Edit edit(this, "Move player start");
+        const auto floor = sectorFloorZAt(m_document, *sectorId, position);
+        const auto ceiling = sectorFloorZAt(m_document, *sectorId, position, false);
+        m_document.setPlayerStartPosition(position);
+        m_document.setPlayerStartSector(*sectorId);
+        m_document.setPlayerStartZ(floor - std::min(6144.0, (floor - ceiling) * 0.5));
+        rebuildScene();
+        return;
+    }
+    const QString label = multiplayer ? "Add multiplayer starting point" : "Create sprite";
+    Edit edit(this, label);
+    // Right-click creation may be nested inside a pending move gesture.
+    m_editLabel = label;
     const auto id = m_document.addSprite(position);
     auto sprite = m_document.sprites()[id];
+    if (multiplayer) {
+        sprite.texture = 1405;
+        sprite.lotag = static_cast<int>(type);
+        sprite.angle = angle;
+    }
     if (sectorId) {
         sprite.sectorId = sectorId;
         sprite.z = sectorFloorZAt(m_document, *sectorId, position);
     }
     m_document.setSprite(id, sprite);
-    const auto showSprite = [this, id, chooseTexture] {
+    const auto showSprite = [this, id, chooseTexture, multiplayer] {
         rebuildScene();
-        if (chooseTexture) {
+        if (chooseTexture || multiplayer) {
             for (auto *item : m_scene->items()) {
                 if (dynamic_cast<SpriteItem *>(item) && item->data(spriteIdRole).toULongLong() == id) {
                     item->setSelected(true);
@@ -3488,7 +3617,8 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, bool
         m_spriteTextures.insert(texture->tile * 256, texture->image);
         showSprite();
     }
-    reportStatus("Sprite created");
+    reportStatus(multiplayer ? "Starting point placed. Click to place another, drag to aim, Escape to finish."
+                             : "Sprite created");
 }
 
 void MapEditor::mousePressEvent(QMouseEvent *event)
@@ -3589,7 +3719,7 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
         if (event->button() == Qt::LeftButton) {
             m_addingSprite = false;
             m_consumeLeftRelease = true;
-            createSpriteAt(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier), true);
+            createSpriteAt(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier), Placement::PickTexture);
         }
         event->accept();
         return;
@@ -3607,6 +3737,24 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
         return;
     }
     if (m_panning) {
+        event->accept();
+        return;
+    }
+    if (m_mode == Mode::Sprites && event->button() == Qt::RightButton
+        && event->modifiers().testFlag(Qt::ShiftModifier)) {
+        cancelStartPlacement();
+        showPlacementMenu(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier));
+        event->accept();
+        return;
+    }
+    if (m_startType) {
+        if (event->button() == Qt::LeftButton) {
+            m_startPress = event->position().toPoint();
+            m_startUnsnapped = event->modifiers().testFlag(Qt::AltModifier);
+            viewport()->update();
+        } else if (event->button() == Qt::RightButton) {
+            cancelStartPlacement();
+        }
         event->accept();
         return;
     }
@@ -3653,7 +3801,7 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
             }
         }
         if (!sprite && !playerStart) {
-            createSpriteAt(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier), false);
+            createSpriteAt(event->position().toPoint(), event->modifiers().testFlag(Qt::AltModifier), Placement::Sprite);
             event->accept();
             return;
         }
@@ -4018,7 +4166,7 @@ void MapEditor::mouseDoubleClickEvent(QMouseEvent *event)
         event->accept();
         return;
     }
-    if (m_extrusion || m_floatingPaste || m_keyboardMove || m_addingSprite) {
+    if (m_extrusion || m_floatingPaste || m_keyboardMove || m_addingSprite || m_startType) {
         mousePressEvent(event);
         return;
     }
@@ -4075,6 +4223,11 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     m_axisPointer = event->position().toPoint();
+    if (m_startPress) {
+        viewport()->update();
+        event->accept();
+        return;
+    }
     if (m_extrusion) {
         updateExtrusion(event->modifiers().testFlag(Qt::AltModifier));
         event->accept();
@@ -4302,6 +4455,15 @@ void MapEditor::mouseReleaseEvent(QMouseEvent *event)
         m_floatingPaste->dragging = false;
         clearAxisConstraint();
         setCursor(Qt::CrossCursor);
+        event->accept();
+        return;
+    }
+    if (m_startPress && event->button() == Qt::LeftButton) {
+        const auto angle = placementAngle(event->position().toPoint());
+        const auto origin = *m_startPress;
+        m_startPress.reset();
+        viewport()->update();
+        createSpriteAt(origin, m_startUnsnapped, Placement::Multiplayer, *m_startType, angle);
         event->accept();
         return;
     }
@@ -4702,6 +4864,11 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
+    if (m_startType && event->key() == Qt::Key_Escape) {
+        cancelStartPlacement();
+        event->accept();
+        return;
+    }
     if (m_keyboardMove || m_addingSprite) {
         if (event->key() == Qt::Key_Escape) {
             finishKeyboardMove(true);
@@ -4958,6 +5125,7 @@ void MapEditor::focusOutEvent(QFocusEvent *event)
         setCursor(Qt::CrossCursor);
     }
     finishKeyboardMove(true);
+    cancelStartPlacement();
     m_addingSprite = false;
     // A release can go to another widget after a focus change; clear held state.
     m_spaceHeld = false;
@@ -5282,6 +5450,9 @@ void MapEditor::rebuildScene()
         const MapDocument::Sprite &sprite = m_document.sprites()[spriteId];
         const int key = sprite.texture * 256 + sprite.palette;
         auto *item = new SpriteItem(m_spriteTextures.value(key), sprite.angle, m_markerPaintCache);
+        if (sprite.texture == 1405) {
+            item->setStartTag(sprite.lotag);
+        }
         m_screenSizedItems.push_back(item);
         item->setInteractive(m_mode == Mode::Sprites);
         item->setVisible(m_spritesVisible || m_mode == Mode::Sprites);

@@ -238,9 +238,13 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
             ? QString::number(value, 'f', 0)
             : QString::number(value, 'f', 2);
     };
-    const auto addProperty = [this](
+    QTreeWidgetItem *spriteDetails = nullptr;
+    const auto addProperty = [this, &spriteDetails](
                                  const QString &name, const QString &value,
                                  MapEditor::Property property, QTreeWidgetItem *parent = nullptr) {
+        if (!parent) {
+            parent = spriteDetails;
+        }
         auto *item = parent ? new QTreeWidgetItem(parent, {name, value})
                             : new QTreeWidgetItem(m_propertiesControl, {name, value});
         item->setFlags(item->flags() | Qt::ItemIsEditable);
@@ -249,10 +253,8 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
     };
     const auto addTextureProperty = [&](const QString &name, int texture,
                                         MapEditor::Property property) {
-        addProperty(name, QString::number(texture), property);
-        m_propertiesControl->openPersistentEditor(
-            m_propertiesControl->topLevelItem(
-                m_propertiesControl->topLevelItemCount() - 1), 1);
+        auto *row = addProperty(name, QString::number(texture), property);
+        m_propertiesControl->openPersistentEditor(row, 1);
     };
     const auto addFlags = [&](const QString &name, int flags, MapEditor::Property property,
                               std::initializer_list<std::pair<int, const char *>> meanings) {
@@ -269,15 +271,18 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
     };
     const auto addChoice = [&](const QString &name, int value, MapEditor::Property property,
                                const std::vector<std::pair<int, QString>> &choices) {
-        auto *row = new QTreeWidgetItem(m_propertiesControl, {name, ""});
+        auto *row = spriteDetails ? new QTreeWidgetItem(spriteDetails, {name, ""})
+                                  : new QTreeWidgetItem(m_propertiesControl, {name, ""});
         auto *combo = new QComboBox(m_propertiesControl);
         for (const auto &[id, label] : choices) {
             combo->addItem(label, id);
         }
+        if (property == MapEditor::Property::Lotag && combo->findData(value) < 0) {
+            combo->addItem(QString("Custom (%1)").arg(value), value);
+        }
         combo->setCurrentIndex(combo->findData(value));
         m_propertiesControl->setItemWidget(row, 1, combo);
-        const QPersistentModelIndex index = m_propertiesControl->model()->index(
-            m_propertiesControl->topLevelItemCount() - 1, 1);
+        const QPersistentModelIndex index = m_propertiesControl->indexFromItem(row, 1);
         connect(combo, &QComboBox::activated, combo,
                 [this, combo, property, index](int selected) {
                     if (index.isValid()) m_editor->setSelectedProperty(property, combo->itemData(selected).toInt());
@@ -416,6 +421,17 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         addProperty("Extra", QString::number(sector.extra), MapEditor::Property::Extra, advancedGroup());
         return;
     }
+    const bool startingPoint = properties->sprite && properties->texture == 1405;
+    if (startingPoint) {
+        auto *heading = new QTreeWidgetItem(m_propertiesControl, {"Multiplayer Starting Point"});
+        heading->setFirstColumnSpanned(true);
+        heading->setFlags(Qt::ItemIsEnabled);
+        auto font = heading->font(0);
+        font.setBold(true);
+        heading->setFont(0, font);
+        addChoice("Type", properties->sprite->lotag, MapEditor::Property::Lotag,
+                  {{0, "DukeMatch"}, {1, "Cooperative"}});
+    }
     addProperty("X", number(properties->x), MapEditor::Property::X);
     addProperty("Y", number(properties->y), MapEditor::Property::Y);
     addProperty("Z", number(properties->z), MapEditor::Property::Z);
@@ -479,9 +495,13 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
     // Queue commits because applying a property rebuilds this entire tree.
     connect(angleDial, &QDial::valueChanged, angleControl, commitAngle, Qt::QueuedConnection);
 
+    // Retain the raw tag editor and other sprite fields for custom game definitions.
+    if (startingPoint) {
+        spriteDetails = advancedGroup();
+    }
     if (properties->texture) {
         updateTexturePreview(m_spriteTexturePreview, *properties->texture, "Sprite");
-        m_spriteTexturePreviews->show();
+        m_spriteTexturePreviews->setVisible(!startingPoint);
         addTextureProperty("Texture", *properties->texture, MapEditor::Property::Texture);
     }
 
@@ -530,7 +550,7 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
             addProperty("Y offset", QString::number(sprite.yoffset), MapEditor::Property::YOffset);
         }
 
-        auto *advanced = advancedGroup();
+        auto *advanced = spriteDetails ? spriteDetails : advancedGroup();
         addProperty("Status", QString::number(sprite.statnum), MapEditor::Property::Status, advanced);
         addProperty("Owner", QString::number(sprite.owner), MapEditor::Property::Owner, advanced);
         addProperty("X velocity", QString::number(sprite.xvel), MapEditor::Property::XVelocity, advanced);

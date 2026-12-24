@@ -1101,11 +1101,8 @@ int main(int argc, char **argv)
     for (int tile : {2000, 21, 2, 5, 6, 10, 1405, 6000, 1}) {
         editor->setSelectedProperty(MapEditor::Property::Texture, tile);
         QComboBox *tagEditor = nullptr;
-        for (int i = 0; i < properties->topLevelItemCount(); ++i) {
-            auto *row = properties->topLevelItem(i);
-            if (row->text(0) == "Lotag") {
-                tagEditor = qobject_cast<QComboBox *>(properties->itemWidget(row, 1));
-            }
+        for (auto *row : properties->findItems("Lotag", Qt::MatchExactly | Qt::MatchRecursive)) {
+            tagEditor = qobject_cast<QComboBox *>(properties->itemWidget(row, 1));
         }
         require(tagEditor && tagEditor->isEditable(), "sprite lotag editor refreshes with texture");
         require(tagEditor->currentText() == "-1"

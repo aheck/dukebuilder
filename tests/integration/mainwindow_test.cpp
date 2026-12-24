@@ -11,6 +11,9 @@
 #include <QFileDialog>
 #include <QLineEdit>
 #include <QTreeWidget>
+#include <QToolButton>
+#include <QComboBox>
+#include <QLabel>
 #include <QDataStream>
 #include <QtPlugin>
 #include <QMenu>
@@ -82,6 +85,87 @@ void MainWindowTest::cleanup()
         QVERIFY(QFile::remove(path));
     }
     QDir().rmpath(directory);
+}
+
+void MainWindowTest::testStartingPoints()
+{
+    auto *button = window->findChild<QToolButton *>("addStartingPointButton");
+    auto *counts = window->findChild<QLabel *>("startingPointCounts");
+    auto *tree = window->findChild<QTreeWidget *>("PropertiesControl");
+    QVERIFY(button && counts && tree);
+    for (auto *menu : window->findChildren<QMenu *>()) {
+        if (menu->title() == "DukeMatch") {
+            menu->actions().at(1)->trigger();
+        }
+    }
+
+    // One drag sets both position and facing. A click places the next start.
+    const auto history = editor->undoStack()->count();
+    button->click();
+    QVERIFY(counts->isVisible());
+    auto *view = editor->viewport();
+    const auto first = editor->mapFromScene(QPointF(512, 256));
+    const auto second = editor->mapFromScene(QPointF(512, 768));
+    QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, first);
+    QTest::mouseMove(view, second);
+    QVERIFY(editor->document().sprites().empty());
+    QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, second);
+    QCOMPARE(editor->document().sprites().size(), 1u);
+    const auto sprite = editor->document().sprites().front();
+    QCOMPARE(sprite.texture, 1405);
+    QCOMPARE(sprite.lotag, 0);
+    QCOMPARE(sprite.position, QPointF(512, 256));
+    QCOMPARE(sprite.angle, 90.0);
+    QCOMPARE(sprite.z, editor->document().sectors().front().floorz);
+    QVERIFY(counts->text().contains("2/2"));
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, second);
+    QCOMPARE(editor->undoStack()->count(), history + 2);
+    QTest::keyClick(editor, Qt::Key_Escape);
+    QVERIFY(counts->isHidden());
+
+    // Advanced data remains available and changing type edits the raw tag.
+    const auto rows = tree->findItems("Type", Qt::MatchExactly);
+    QCOMPARE(rows.size(), 1);
+    auto *type = qobject_cast<QComboBox *>(tree->itemWidget(rows.first(), 1));
+    QVERIFY(type);
+    const auto tags = tree->findItems("Lotag", Qt::MatchExactly | Qt::MatchRecursive);
+    QCOMPARE(tags.size(), 1);
+    QVERIFY(tags.first()->parent());
+    QCOMPARE(tags.first()->parent()->text(0), "Advanced");
+    QTest::keyClick(type, Qt::Key_Down);
+    QTRY_COMPARE(editor->document().sprites().back().lotag, 1);
+    editor->undo();
+    QCOMPARE(editor->document().sprites().back().lotag, 0);
+    editor->undo();
+    QCOMPARE(editor->document().sprites().size(), 1u);
+
+    button->menu()->actions().last()->trigger();
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, second);
+    QCOMPARE(editor->document().sprites().size(), 2u);
+    QCOMPARE(editor->document().sprites().back().lotag, 1);
+    QVERIFY(counts->text().contains("Co-op 2"));
+    QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, first);
+    QTest::keyClick(editor, Qt::Key_Escape);
+    QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, first);
+    QCOMPARE(editor->document().sprites().size(), 2u);
+
+    // Shift-right-click uses the clicked location, even after moving into the menu.
+    QTimer::singleShot(0, window.get(), [] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            menu->setActiveAction(menu->actions().last());
+            QTest::keyClick(menu, Qt::Key_Return);
+        }
+    });
+    QTest::mouseClick(view, Qt::RightButton, Qt::ShiftModifier, editor->mapFromScene(QPointF(256, 512)));
+    QCOMPARE(editor->document().playerStart().position, QPointF(256, 512));
+    const auto path = settings.filePath("starts.map");
+    QString error;
+    QVERIFY2(saveBuildMap(editor->document(), path, error), qPrintable(error));
+    MapDocument loaded;
+    QVERIFY2(loaded.openMap(path, error), qPrintable(error));
+    QCOMPARE(loaded.sprites().size(), 2u);
+    QCOMPARE(loaded.sprites()[0].angle, 90.0);
+    QCOMPARE(loaded.sprites()[1].lotag, 1);
 }
 
 void MainWindowTest::testMultiplayerValidation()
