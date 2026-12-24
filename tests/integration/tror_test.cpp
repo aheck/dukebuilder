@@ -78,6 +78,8 @@ private slots:
     void testPreviewInvertedRoom();
     void testTutorialLayers();
     void testEditAndReconnectLinkedRooms();
+    void testRejectIncompatibleConnections();
+    void testDisconnectMiddleLayer();
     void testExtendCeiling();
     void testSplitReversePortal();
     void testExtendRoomWithHole();
@@ -282,6 +284,64 @@ void TrorTest::testEditAndReconnectLinkedRooms()
     QVERIFY2(d.connectTror(0, 1, error), qPrintable(error));
     QVERIFY2(d.validateTror(error), qPrintable(error));
     fixture.roundTrip(d, 9);
+}
+
+void TrorTest::testRejectIncompatibleConnections()
+{
+    QString error;
+    auto rooms = TrorFixture::linkedRooms();
+    QVERIFY2(rooms.disconnectTror(0, true, error), qPrintable(error));
+
+    const auto verifyRejected = [&](MapDocument candidate) {
+        const auto before = candidate;
+        QVERIFY(!candidate.connectTror(0, 1, error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(candidate == before);
+    };
+
+    // Change one boundary at a time, keeping the other room intact.
+    auto shifted = rooms;
+    shifted.setVertexPositions({{rooms.sectors()[1].vertices[0], {-256, 0}}});
+    verifyRejected(shifted);
+
+    auto split = rooms;
+    QVERIFY(split.splitWall(0, {512, 0}).has_value());
+    verifyRejected(split);
+
+    auto offset = rooms;
+    offset.setSectorCeilingZ(1, 1024);
+    verifyRejected(offset);
+
+    // The planes agree along the first wall but diverge at the opposite edge.
+    auto sloped = rooms;
+    auto upper = sloped.sectors()[0];
+    upper.floorstat |= 2;
+    upper.floorheinum = 256;
+    sloped.setSector(0, upper);
+    verifyRejected(sloped);
+}
+
+void TrorTest::testDisconnectMiddleLayer()
+{
+    TrorFixture fixture;
+    QString error;
+    auto stack = TrorFixture::linkedRooms();
+    QVERIFY2(stack.extendTror(1, true, 8192, error) == 2, qPrintable(error));
+    QVERIFY2(stack.extendTror(2, true, 8192, error) == 3, qPrintable(error));
+
+    // Both middle rooms must keep their connection on the opposite surface.
+    QVERIFY2(stack.disconnectTror(1, true, error), qPrintable(error));
+    QVERIFY(!stack.sectors()[1].floorBunch);
+    QVERIFY(!stack.sectors()[2].ceilingBunch);
+    QVERIFY(stack.verticalNeighbors(1, true).empty());
+    QVERIFY(stack.verticalNeighbors(2, false).empty());
+    using Neighbors = std::set<MapDocument::SectorId>;
+    QCOMPARE(stack.verticalNeighbors(0, true), Neighbors{1});
+    QCOMPARE(stack.verticalNeighbors(1, false), Neighbors{0});
+    QCOMPARE(stack.verticalNeighbors(2, true), Neighbors{3});
+    QCOMPARE(stack.verticalNeighbors(3, false), Neighbors{2});
+    QVERIFY2(stack.validateTror(error), qPrintable(error));
+    fixture.roundTrip(stack, 9);
 }
 
 void TrorTest::testExtendCeiling()

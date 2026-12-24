@@ -72,6 +72,8 @@ private slots:
     void testCopyAndPasteSprites();
     void testSpritePlacementOnRaisedAndSlopedFloors();
     void testEditOverlappingSectors();
+    void testConnectSelectedTror_data();
+    void testConnectSelectedTror();
     void testEditLinkedTrorLayers();
     void testAxisConstraints();
     void testSelectionAndFloatingPasteTransforms();
@@ -874,6 +876,52 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
                  && editor.document().sprites()[0].z == -24576,
              "Sprite placement resolves overlapping sector and inherits its floor");
     editor.editingScopeChanged = {};
+}
+
+void MapEditorDrawingTest::testConnectSelectedTror_data()
+{
+    QTest::addColumn<int>("first");
+    QTest::newRow("upper first") << 0;
+    QTest::newRow("lower first") << 1;
+}
+
+void MapEditorDrawingTest::testConnectSelectedTror()
+{
+    QFETCH(int, first);
+    EditorFixture ui;
+    auto &editor = ui.editor;
+    QString error;
+    auto rooms = createSourceRoom();
+    QVERIFY2(rooms.extendTror(0, true, 8192, error) == 1, qPrintable(error));
+    const auto linked = rooms;
+    QVERIFY2(rooms.disconnectTror(0, true, error), qPrintable(error));
+    editor.recoverDocument(rooms, {});
+    editor.setMode(MapEditor::Mode::Sectors);
+
+    // The rooms overlap exactly, so select their scene items in a known order.
+    for (int id : {first, 1 - first}) {
+        for (auto *item : editor.scene()->items()) {
+            const auto sector = item->data(Qt::UserRole + 2);
+            if (sector.isValid() && sector.toInt() == id) {
+                item->setSelected(true);
+                break;
+            }
+        }
+    }
+    QVERIFY(editor.canJoinSelectedSectors());
+
+    QTimer::singleShot(0, &editor, [] {
+        if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+            dialog->button(QMessageBox::Yes)->click();
+        }
+    });
+    editor.connectSelectedTror();
+    QCOMPARE(editor.undoStack()->index(), 1);
+    QVERIFY(editor.document() == linked);
+    editor.undo();
+    QVERIFY(editor.document() == rooms);
+    editor.redo();
+    QVERIFY(editor.document() == linked);
 }
 
 void MapEditorDrawingTest::testEditLinkedTrorLayers()
