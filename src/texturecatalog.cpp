@@ -18,6 +18,7 @@ QString textureCategoryName(TextureCategory category)
         case TextureCategory::HealthArmorAndPickups: return "Health, Armor & Pickups";
         case TextureCategory::Enemies: return "Enemies";
         case TextureCategory::Characters: return "Characters";
+        case TextureCategory::MultiplayerStartingPoint: return "Multiplayer Starting Point";
         case TextureCategory::EffectsAndProjectiles: return "Effects & Projectiles";
         case TextureCategory::HudAndFonts: return "HUD & Fonts";
         case TextureCategory::EditorAndSpecialTiles: return "Editor & Special Tiles";

@@ -18,6 +18,9 @@ void TextureCatalogTest::testCategories()
 {
     QVERIFY2(textureMetadata(21).categories.contains("Weapons & Ammo"), "Pistol pickup category");
     QVERIFY2(textureMetadata(2005).categories.contains("Enemies"), "Enemy rotation frames stay together");
+    QVERIFY(textureCategories().contains("Multiplayer Starting Point"));
+    QCOMPARE(textureMetadata(1405).categories, QStringList{"Multiplayer Starting Point"});
+    QCOMPARE(textureMetadata(1400).categories, QStringList{"Characters"});
     QVERIFY2(textureMetadata(6000).categories == QStringList{"Others"}, "Unknown tiles remain in Others");
 }
 

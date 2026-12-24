@@ -16,6 +16,7 @@ enum class TextureCategory {
     SignsAndScreens,
     PropsAndDecorations,
     Characters,
+    MultiplayerStartingPoint,
     HudAndFonts,
     Vehicles,
     Others,

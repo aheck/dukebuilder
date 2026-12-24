@@ -900,7 +900,7 @@
     {1397, "CHARACTER1397", TextureCategory::Characters},
     {1398, "CHARACTER1398", TextureCategory::Characters},
     {1400, "APLAYERTOP", TextureCategory::Characters},
-    {1405, "APLAYER", TextureCategory::Characters},
+    {1405, "APLAYER", TextureCategory::MultiplayerStartingPoint},
     {1420, "PLAYERONWATER", TextureCategory::Characters},
     {1518, "DUKELYINGDEAD", TextureCategory::Characters},
     {1520, "DUKETORSO", TextureCategory::Characters},
