@@ -238,6 +238,7 @@ public:
 
 private:
     friend class RecoveryCodec;
+    friend struct Prefab;
     std::optional<VertexId> splitWallSingle(WallId wallId, const QPointF &position);
     void propagateTrorPlane(SectorId sector, bool floor);
     VertexId findOrAddVertex(const QPointF &position);

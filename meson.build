@@ -100,7 +100,7 @@ if host_machine.system() == 'linux'
     endif
   endif
 endif
-app_dependencies = qt_dependencies + [libduke]
+app_dependencies = qt_dependencies + [libduke, dependency('zlib')]
 app_cpp_args = []
 image_format_dependencies = qt_dependencies
 image_format_cpp_args = []
@@ -191,7 +191,7 @@ propertiespanel_test = executable('propertiespanel-test',
   ['tests/integration/propertiespanel_test.cpp', propertiespanel_moc, 'src/propertiespanel.cpp',
    'src/angledial.cpp', 'src/propertyvaluedelegate.cpp', 'src/texturepropertyeditor.cpp',
    'src/texturevalueedit.cpp', 'src/texturebrowserwindow.cpp', 'src/texturebrowserwidget.cpp',
-   'src/texturecatalog.cpp', 'src/mapeditor.cpp', 'src/mapdocument.cpp',
+   'src/texturecatalog.cpp', 'src/mapeditor.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp'],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -200,7 +200,7 @@ test('propertiespanel', propertiespanel_test, suite: ['integration', 'gui'], env
 
 mapeditor_drawing_moc = qt6_module.compile_moc(sources: 'tests/integration/mapeditor_drawing_test.cpp')
 mapeditor_drawing_test = executable('mapeditor-drawing-test',
-  ['tests/integration/mapeditor_drawing_test.cpp', 'src/mapeditor.cpp', 'src/mapdocument.cpp',
+  ['tests/integration/mapeditor_drawing_test.cpp', 'src/mapeditor.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp', mapeditor_drawing_moc],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -209,7 +209,7 @@ test('mapeditor-drawing', mapeditor_drawing_test, suite: ['integration', 'gui'],
 
 sequences_moc = qt6_module.compile_moc(sources: 'tests/integration/geometry_sequences_test.cpp')
 sequences_test = executable('geometry-sequences-test',
-  ['tests/integration/geometry_sequences_test.cpp', sequences_moc, 'src/mapeditor.cpp',
+  ['tests/integration/geometry_sequences_test.cpp', sequences_moc, 'src/mapeditor.cpp', 'src/effectchannels.cpp',
    'src/mapdocument.cpp', 'src/mapload.cpp', 'src/mapsave.cpp'],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -218,7 +218,7 @@ test('geometry-sequences', sequences_test, suite: ['integration', 'gui'], env: g
 
 mapeditor_trorlayers_moc = qt6_module.compile_moc(sources: 'tests/integration/mapeditor_trorlayers_test.cpp')
 mapeditor_trorlayers_test = executable('mapeditor-trorlayers-test',
-  ['tests/integration/mapeditor_trorlayers_test.cpp', 'src/mapeditor.cpp', 'src/mapdocument.cpp',
+  ['tests/integration/mapeditor_trorlayers_test.cpp', 'src/mapeditor.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp', mapeditor_trorlayers_moc],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -254,7 +254,9 @@ if host_machine.system() == 'linux' and qt_is_static
   app_cpp_args += '-DDUKE_BUILDER_STATIC_XCB_PLUGIN'
 endif
 
+prefab_resources = qt6_module.compile_resources(sources: 'prefabs/prefabs.qrc')
 app_sources = [
+    prefab_resources, 'src/prefablibrary.cpp', 'src/prefab.cpp', 'src/prefabzip.cpp',
     libduke_version_header,
     'src/walltexturealignment.cpp',
     'src/shortcuthelp.cpp',
@@ -282,7 +284,7 @@ app_sources = [
     'src/mapsave.cpp',
     'src/mapsave.h',
     'src/mapload.cpp',
-    'src/mapeditor.cpp',
+    'src/mapeditor.cpp', 'src/effectchannels.cpp',
     'src/mapeditor.h',
     'src/settingsdialog.cpp',
     'src/settingsdialog.h',
@@ -405,3 +407,12 @@ if host_machine.system() == 'linux'
     include_directories: include_directories('src'), dependencies: qt_dependencies + [qt_test])
   test('desktopintegration', desktopintegration_test, suite: ['system'])
 endif
+
+prefab_moc = qt6_module.compile_moc(sources: 'tests/integration/prefab_test.cpp')
+prefab_test = executable('prefab-test',
+  ['tests/integration/prefab_test.cpp', prefab_moc, prefab_resources, 'src/prefab.cpp', 'src/prefabzip.cpp',
+   'src/effectchannels.cpp', 'src/mapdocument.cpp', 'src/mapsave.cpp'],
+  include_directories: [include_directories('src'), libduke_inc],
+  dependencies: app_dependencies + [qt_test])
+test('prefab', prefab_test, suite: ['integration', 'persistence'],
+  env: {'PREFAB_PYTHON': python.full_path()})

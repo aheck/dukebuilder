@@ -210,6 +210,62 @@ existing directory for a release, set `meson configure build-release
 --buildtype=release -Db_sanitize=none` and rebuild. Switching only `--buildtype`
 does not clear an explicitly enabled sanitizer.
 
+## Prefab library
+
+Open **Tools → Prefab Library…** (**Ctrl+Shift+P**) and select **Built-in** to see the seven
+starter prefabs. Right-click a starter and choose **Save a Copy…** to make
+an editable personal version. The originals stay available after updates.
+
+| Starter | How to use it |
+| --- | --- |
+| Auto-close door | Connect the left and right ends to rooms. Use the door to open it. It closes after 200 ticks. |
+| Switch door | Use either wall switch to operate the door. Keep fresh channels selected for independent copies. |
+| Teleporter pair | Step onto either central pad. To reposition one end, select both the pad and its surrounding sector. |
+| Straight stairs | Connect the left end at floor Z 0 and the right at −8192. |
+| Corner corridor | Rotate or mirror the turn to join two 1024-unit passages. |
+| Four-way hub | Connect up to four passages to the octagonal room. |
+| Shallow pool | Connect the surrounding walkway to a courtyard or indoor room. |
+
+In Sectors mode, select one or more sectors and choose **Edit → Save as Prefab…**
+or right-click a selected sector. Give the group a name and optionally add a
+category, description and search keywords. The preview includes wall outlines
+and sprite markers. Saving leaves the sector clipboard intact.
+
+The library remembers its window size, position, search and sidebar filter.
+Double-click a thumbnail or select it and click **Insert** to place a copy.
+The window hides when placement begins. Enable **Keep open after insertion**
+to keep the library visible across 2D and 3D mode changes. You can browse in
+3D and return to 2D to insert prefabs or save a selection. Move the pointer into the map, click to stop
+moving, then click outside the selection to commit. Escape cancels placement.
+Connect and Independent work as they do for a regular sector paste. Each
+placement is one undo operation.
+
+For a self-contained door, include its switch and activators in the selection.
+The default **Allocate fresh channels** option keeps linked effects together
+and gives each copy unused positive channels. The editor checks hidden geometry
+too and keeps multiswitch ranges consecutive. The dialog flags recognized
+channels also used outside the original selection. Choose **Preserve original
+channels** to keep those connections or **Configure manually** to edit the New
+column. Manual values may intentionally link existing effects.
+
+Detection uses standard Duke tiles and selected Sector Effector types.
+Unrecognized fields are preserved. Check custom CON effects and remapped
+tiles after insertion. A prefab references the active GRP's tile numbers and
+does not embed artwork.
+
+Right-click a library entry to rename it, edit details, replace its geometry,
+export it or delete it. Use **Import…** to add a shared file to the local
+library. Each `.dukeprefab` is a ZIP archive stored in the application's
+`prefabs` data directory. Version 1 has exactly three files at the archive root.
+
+- `manifest.json` contains the ID, metadata, version, external channels and placement anchor (vertex 0).
+- `geometry.json` contains vertices, walls, sectors and sprites with zero-based local references.
+- `thumbnail.png` is a 256 × 256 top-down preview.
+
+Use standard ZIP storage or Deflate compression without encryption or archive
+comments. Archives and expanded geometry are limited to 32 MiB each. The
+manifest and thumbnail are each limited to 1 MiB.
+
 ## 3D Mode Editor Controls
 
 Configure a game archive containing ART tiles and PALETTE.DAT (normally
@@ -624,7 +680,8 @@ after extraction begins can still leave earlier files successfully extracted.
 ## Requirements
 
 - Qt 6 (Core, Gui, Widgets, OpenGL, OpenGLWidgets, and Test)
-- Python 3 (including the packaging helper tests)
+- zlib (included in the Conan Qt dependency graph)
+- Python 3 (including the packaging and prefab interoperability tests)
 - Conan 2 when using the Conan dependency setup below
 - Meson
 - Ninja

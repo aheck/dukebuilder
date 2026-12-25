@@ -1,3 +1,4 @@
+#include "documentfields.h"
 #include "recovery.h"
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -38,8 +39,15 @@ public:
             double wire = value;
             if (reading) { stream >> wire; if (!std::isfinite(wire)) fail(); value = wire; }
             else stream << wire;
+        } else if constexpr (std::is_same_v<T, QString> || std::is_same_v<T, QByteArray>
+                             || std::is_same_v<T, QDateTime>) {
+            if (reading) {
+                stream >> value;
+            } else {
+                stream << value;
+            }
         } else {
-            if (reading) stream >> value; else stream << value;
+            DocumentFields::visit(value, [this](const char *, auto &member) { this->field(member); }, tror);
         }
         if (stream.status() != QDataStream::Ok) fail();
     }
@@ -56,90 +64,6 @@ public:
         if (count > 1000000 || (reading && quint64(count) > quint64(stream.device()->bytesAvailable()))) fail();
         if (reading) values.resize(count);
         for (auto &value : values) field(value);
-    }
-    void field(MapDocument::Vertex &value) {
-        field(value.position);
-    }
-    void field(MapDocument::WallSideRef &value) { field(value.wall); field(value.reversed); }
-    void field(MapDocument::WallSide &value) {
-        field(value.texture);
-        field(value.overlayTexture);
-        field(value.shade);
-        field(value.palette);
-        field(value.xrepeat);
-        field(value.yrepeat);
-        field(value.xpanning);
-        field(value.ypanning);
-        field(value.cstat);
-        field(value.hitag);
-        field(value.lotag);
-        field(value.extra);
-        if (tror) { field(value.upLink); field(value.downLink); }
-    }
-    void field(MapDocument::Wall &value) {
-        field(value.start);
-        field(value.end);
-        field(value.forwardSide);
-        field(value.reverseSide);
-        field(value.forwardSector);
-        field(value.reverseSector);
-    }
-    void field(MapDocument::Sector &value) {
-        field(value.walls);
-        field(value.vertices);
-        field(value.loopStarts);
-        field(value.floorz);
-        field(value.ceilingz);
-        field(value.floorTexture);
-        field(value.ceilingTexture);
-        field(value.hitag);
-        field(value.lotag);
-        field(value.floorstat);
-        field(value.ceilingstat);
-        field(value.floorheinum);
-        field(value.ceilingheinum);
-        field(value.floorshade);
-        field(value.ceilingshade);
-        field(value.floorpal);
-        field(value.ceilingpal);
-        field(value.floorxpanning);
-        field(value.floorypanning);
-        field(value.ceilingxpanning);
-        field(value.ceilingypanning);
-        field(value.visibility);
-        field(value.extra);
-        field(value.filler);
-        if (tror) { field(value.ceilingBunch); field(value.floorBunch); }
-    }
-    void field(MapDocument::Sprite &value) {
-        field(value.position);
-        field(value.z);
-        field(value.angle);
-        field(value.texture);
-        field(value.hitag);
-        field(value.lotag);
-        field(value.cstat);
-        field(value.shade);
-        field(value.palette);
-        field(value.clipdist);
-        field(value.xrepeat);
-        field(value.yrepeat);
-        field(value.xoffset);
-        field(value.yoffset);
-        field(value.statnum);
-        field(value.owner);
-        field(value.xvel);
-        field(value.yvel);
-        field(value.zvel);
-        field(value.extra);
-        field(value.filler);
-        field(value.sectorId);
-    }
-    void field(MapDocument::PlayerStart &value) {
-        field(value.position);
-        field(value.z);
-        field(value.angle);
-        field(value.sectorId);
     }
     [[noreturn]] static void fail() { throw std::runtime_error("Invalid or unsupported recovery snapshot."); }
 };

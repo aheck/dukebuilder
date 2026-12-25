@@ -38,6 +38,7 @@ private slots:
     void testPlaytestFailures();
     void testGeometrySettings();
     void testClipboardAcrossMaps();
+    void testPrefabLibrary();
 
 private:
     void startWindow();

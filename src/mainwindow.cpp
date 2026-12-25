@@ -1,3 +1,4 @@
+#include "prefablibrary.h"
 #include "mainwindow.h"
 #include "propertiespanel.h"
 #include "mapinfowindow.h"
@@ -350,6 +351,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *editMenu = menuBar()->addMenu("&Edit");
     editMenu->setObjectName("editMenu");
+    auto *prefabs = new PrefabLibrary(editor, this);
+    editor->savePrefabRequested = [prefabs] { prefabs->saveSelection(); };
     auto *undoAction = editMenu->addAction("Undo");
     undoAction->setObjectName("undoAction");
     auto *redoAction = editMenu->addAction("Redo");
@@ -429,6 +432,13 @@ MainWindow::MainWindow(QWidget *parent)
     startButton->setDefaultAction(addStartAction("Add DukeMatch starting point", MapEditor::StartType::DukeMatch));
     addStartAction("Add cooperative starting point", MapEditor::StartType::Cooperative);
     editorToolBar->addWidget(startButton);
+    editMenu->addSeparator();
+    auto *savePrefab = editMenu->addAction("Save as Prefab…", prefabs, &PrefabLibrary::saveSelection);
+    connect(views, &QStackedWidget::currentChanged, prefabs, [=](int) {
+        const bool active = views->currentWidget() == editor;
+        prefabs->setMapViewActive(active);
+        savePrefab->setEnabled(active);
+    });
     editMenu->addSeparator();
     auto *settingsAction = editMenu->addAction("&Settings");
     connect(settingsAction, &QAction::triggered, this, [this] {
@@ -813,6 +823,13 @@ MainWindow::MainWindow(QWidget *parent)
         });
     }
     auto *textureBrowserAction = toolsMenu->addAction("&Texture Browser");
+    auto *prefabAction = toolsMenu->addAction("&Prefab Library…", prefabs, &PrefabLibrary::browse);
+    prefabAction->setObjectName("prefabLibraryAction");
+    prefabAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
+    prefabAction->setAutoRepeat(false);
+    connect(views, &QStackedWidget::currentChanged, prefabAction, [=](int) {
+        prefabAction->setEnabled(views->currentWidget() == editor);
+    });
     editor->setTextureSelector([textureBrowserWindow](std::optional<int> currentTexture)
                                    -> std::optional<MapEditor::SpriteTexture> {
         const std::optional<TextureBrowserWindow::Selection> selection

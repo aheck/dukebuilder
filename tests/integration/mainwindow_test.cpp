@@ -1,3 +1,6 @@
+#include <QCheckBox>
+#include <QTableWidget>
+#include <QStackedWidget>
 #include "gui_test_focus.h"
 #include "gui_test_logging.h"
 #include "mainwindow_test.h"
@@ -553,4 +556,139 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     MainWindowTest tests;
     return QTest::qExec(&tests, argc, argv);
+}
+
+void MainWindowTest::testPrefabLibrary()
+{
+    auto original = editor->document();
+    for (int tile : {130, 2}) {
+        auto sprite = original.addSprite({256, 256});
+        original.setSpriteTexture(sprite, tile);
+        original.setSpriteLotag(sprite, 42);
+    }
+    editor->recoverDocument(original, {});
+    editor->setMode(MapEditor::Mode::Sectors);
+    editor->setGeometryMode(MapEditor::GeometryMode::Independent);
+    editor->centerOn(512, 512);
+    QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::NoModifier, editor->mapFromScene({512, 512}));
+    editor->copySelectedSectors();
+    auto *openLibrary = window->findChild<QAction *>("prefabLibraryAction");
+    QVERIFY(openLibrary);
+    QCOMPARE(openLibrary->shortcut(), QKeySequence("Ctrl+Shift+P"));
+    auto *library = window->findChild<QDialog *>("PrefabLibraryWindow");
+    QVERIFY(library && library->isWindow() && !library->isModal() && !library->isVisible());
+    auto *list = library->findChild<QListWidget *>("prefabItems");
+    QVERIFY(list);
+    QTimer::singleShot(0, [] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (dialog) {
+            if (auto *name = dialog->findChild<QLineEdit *>()) {
+                name->setText("Door");
+            }
+            dialog->accept();
+        }
+    });
+    QTest::mouseClick(editor->viewport(), Qt::RightButton, Qt::NoModifier, editor->mapFromScene({512, 512}));
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    auto *save = menu->actions().first();
+    menu->close();
+    save->trigger();
+    QVERIFY(library->isVisible());
+    const auto defaults = list->findItems("Switch door", Qt::MatchExactly);
+    QCOMPARE(defaults.size(), 1);
+    QVERIFY(defaults.first()->data(Qt::UserRole).toString().startsWith(":/prefabs/"));
+    const auto saved = list->findItems("Door", Qt::MatchExactly);
+    QCOMPARE(saved.size(), 1);
+    auto *item = saved.first();
+    QCOMPARE(item->text(), "Door");
+    QVERIFY(!item->icon().isNull());
+    auto *categories = library->findChild<QListWidget *>("prefabCategories");
+    auto *search = library->findChild<QLineEdit *>();
+    auto *keepOpen = library->findChild<QCheckBox *>();
+    QVERIFY(categories && search && keepOpen);
+    categories->setCurrentRow(2);
+    search->setText("Door");
+    QVERIFY(defaults.first()->isHidden() && !item->isHidden());
+    list->setCurrentItem(item);
+    int assigned = 0;
+    QTimer::singleShot(0, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (dialog) {
+            if (auto *table = dialog->findChild<QTableWidget *>()) {
+                assigned = table->item(0, 1)->text().toInt();
+            }
+            dialog->accept();
+        }
+    });
+    list->itemActivated(item);
+    QVERIFY(assigned > 0 && assigned != 42);
+    QVERIFY(!library->isVisible());
+    QCOMPARE(QSettings().value("prefabs/search").toString(), "Door");
+    QCOMPARE(QSettings().value("prefabs/filter").toString(), "personal");
+    QVERIFY(!QSettings().value("prefabs/geometry").toByteArray().isEmpty());
+    QVERIFY(editor->hasFloatingPaste());
+    editor->setMode(MapEditor::Mode::Draw);
+    const auto placed = editor->document();
+    QCOMPARE(placed.sprites().size(), 4u);
+    QCOMPARE(placed.sprites()[2].lotag, assigned);
+    QCOMPARE(placed.sprites()[3].lotag, assigned);
+    editor->undo();
+    QVERIFY(editor->document() == original);
+    editor->redo();
+    QVERIFY(editor->document() == placed);
+
+    openLibrary->trigger();
+    QVERIFY(library->isVisible());
+    QCOMPARE(search->text(), "Door");
+    QCOMPARE(categories->currentItem()->text(), "Personal");
+    item = list->currentItem();
+    QVERIFY(item && item->text() == "Door");
+    keepOpen->setChecked(true);
+
+    // Cancelling a second instance leaves both the map and channel allocation untouched.
+    QTimer::singleShot(0, [] {
+        if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+            dialog->accept();
+        }
+    });
+    auto *insert = library->findChild<QPushButton *>("insertPrefab");
+    QVERIFY(insert && insert->isEnabled());
+    insert->click();
+    QVERIFY(library->isVisible());
+    QVERIFY(editor->hasFloatingPaste());
+    QTest::keyClick(editor, Qt::Key_Escape);
+    QVERIFY(editor->document() == placed);
+
+    for (int mode : {1, 2}) {
+        QTimer::singleShot(0, [mode] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                dialog->findChild<QComboBox *>()->setCurrentIndex(mode);
+                if (mode == 2) {
+                    dialog->findChild<QTableWidget *>()->item(0, 1)->setText("77");
+                }
+                dialog->accept();
+            }
+        });
+        list->itemActivated(item);
+        editor->setMode(MapEditor::Mode::Draw);
+        QCOMPARE(editor->document().sprites().back().lotag, mode == 1 ? 42 : 77);
+    }
+    // Prefab operations leave regular copy/paste unchanged.
+    editor->pasteCopiedSectors();
+    editor->setMode(MapEditor::Mode::Draw);
+    QCOMPARE(editor->document().sprites().back().lotag, 42);
+    // Exercise the same view change signal without requiring a GRP or an OpenGL context.
+    auto *views = qobject_cast<QStackedWidget *>(window->centralWidget());
+    QVERIFY(views);
+    views->setCurrentIndex(1);
+    QVERIFY(library->isVisible());
+    QVERIFY(!insert->isEnabled());
+    list->itemActivated(item);
+    QVERIFY(!editor->hasFloatingPaste());
+    views->setCurrentWidget(editor);
+    QVERIFY(library->isVisible() && insert->isEnabled());
+    library->close();
+    QVERIFY(QSettings().value("prefabs/keepOpen").toBool());
+    QVERIFY(QFile::remove(item->data(Qt::UserRole).toString()));
 }

@@ -1126,8 +1126,10 @@ MapEditor::MapEditor(QWidget *parent) : QGraphicsView(parent), m_scene(new MapSc
     });
     setBackgroundBrush(Qt::black);
     setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-    // Repaint the grid consistently as the drawing preview changes bounds.
+
+    // Repaint the grid consistently to fix artifacts on Windows
     setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
+
     setTransformationAnchor(QGraphicsView::NoAnchor);
     setResizeAnchor(QGraphicsView::AnchorViewCenter);
     setDragMode(QGraphicsView::NoDrag);
@@ -2918,7 +2920,33 @@ void MapEditor::pasteCopiedSectors()
         reportStatus("No copied sectors to paste.");
         return;
     }
-    if (!settleFloatingPaste()) {
+    if (settleFloatingPaste()) {
+        beginFloatingPaste(*m_sectorClipboard);
+    }
+}
+
+bool MapEditor::prefabSelection(MapDocument &fragment, QString &error) const
+{
+    if (m_mode != Mode::Sectors || m_floatingPaste || m_sectorSelectionOrder.empty()) {
+        error = "Select one or more placed sectors in Sectors mode.";
+        return false;
+    }
+    return m_document.copySectors(m_sectorSelectionOrder, fragment, error);
+}
+
+bool MapEditor::preparePrefabInsertion(QString &error)
+{
+    if (!m_drawingPoints.empty()) {
+        error = "Finish drawing before inserting a prefab.";
+        return false;
+    }
+    finishPendingEdit();
+    return settleFloatingPaste(&error);
+}
+
+void MapEditor::beginFloatingPaste(MapDocument fragment, EffectChannels::Mapping freshChannels)
+{
+    if (fragment.vertices().empty() || m_floatingPaste) {
         return;
     }
     finishPendingEdit();
@@ -2926,7 +2954,8 @@ void MapEditor::pasteCopiedSectors()
     clearSplitPreview();
     m_scene->clearSelection();
     FloatingSectorPaste paste;
-    paste.fragment = *m_sectorClipboard;
+    paste.fragment = std::move(fragment);
+    paste.freshChannels = std::move(freshChannels);
     paste.anchor = paste.fragment.vertices().front().position;
     const QPoint pointer = viewport()->mapFromGlobal(QCursor::pos());
     const QPointF position = mapToScene(viewport()->rect().contains(pointer) ? pointer : viewport()->rect().center());
@@ -3004,7 +3033,11 @@ bool MapEditor::settleFloatingPaste(QString *failure)
     }
     QString error;
     MapDocument candidate = m_document;
-    if (!candidate.pasteSectors(m_floatingPaste->fragment, m_floatingPaste->offset, error,
+    if (!m_floatingPaste->freshChannels.empty()
+        && !EffectChannels::available(m_floatingPaste->freshChannels, m_document)) {
+        error = "A reserved effect channel is now in use. Cancel and insert the prefab again.";
+    }
+    if (!error.isEmpty() || !candidate.pasteSectors(m_floatingPaste->fragment, m_floatingPaste->offset, error,
                                 m_geometryMode == GeometryMode::Connect, editingScope())) {
         if (failure) {
             *failure = error;
@@ -4500,6 +4533,15 @@ void MapEditor::mouseReleaseEvent(QMouseEvent *event)
     }
 
     if (event->button() == Qt::RightButton && m_draggingVertices) {
+        // Preserve right-drag movement. A stationary click opens sector actions.
+        if (!m_draggedSectors.empty() && savePrefabRequested
+            && event->position().toPoint() == mapFromScene(m_vertexDragStart)
+            && m_vertexDragDocument == m_document) {
+            auto *menu = new QMenu(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->addAction("Save as Prefab…", this, savePrefabRequested);
+            menu->popup(event->globalPosition().toPoint());
+        }
         m_draggingVertices = false;
         m_draggedVertices.clear();
         m_draggedWalls.clear();

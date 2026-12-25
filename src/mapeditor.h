@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mapdocument.h"
+#include "effectchannels.h"
 #include "referenceimage.h"
 #include <QPointer>
 
@@ -183,6 +184,13 @@ public:
     void mirrorSelection(bool horizontal);
     void copySelectedSectors();
     void pasteCopiedSectors();
+    /** Copy selected sectors for a library asset without changing the clipboard. */
+    bool prefabSelection(MapDocument &fragment, QString &error) const;
+    /** Commit any previous paste before scanning the destination for free channels. */
+    bool preparePrefabInsertion(QString &error);
+    /** Start grid-snapped placement and reserve automatic channels until commit. */
+    void beginFloatingPaste(MapDocument fragment, EffectChannels::Mapping freshChannels = {});
+    std::function<void()> savePrefabRequested;
     bool hasFloatingPaste() const { return m_floatingPaste.has_value(); }
     void addSprite();
     enum class StartType { DukeMatch = 0, Cooperative = 1 };
@@ -295,6 +303,7 @@ private:
     void readReferenceImage(const QString &mapFilename);
     struct FloatingSectorPaste {
         MapDocument fragment;
+        EffectChannels::Mapping freshChannels;
         QPointF anchor, offset, dragStart, dragOffset;
         bool dragging = false;
         bool following = false;

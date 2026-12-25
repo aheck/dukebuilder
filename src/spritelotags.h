@@ -9,6 +9,21 @@ struct SpriteLotags {
     std::vector<Tag> presets;
 };
 
+/** Recognize standard Duke switch tiles, including alternate states. */
+inline bool isSwitchTile(int tile)
+{
+    // Include the on/off artwork for switches, plus all four multiswitch states.
+    constexpr int switches[] = {130, 132, 134, 136, 138, 140, 162, 164, 166,
+                               168, 170, 712, 860, 862, 864, 1111, 1122, 1142, 1155};
+    bool isSwitch = tile >= 146 && tile <= 149;
+    for (int base : switches) {
+        if (tile == base || tile == base + 1) {
+            isSwitch = true;
+        }
+    }
+    return isSwitch;
+}
+
 // Standard Duke 3D / Atomic tile identities, not artwork categories: rotation
 // frames and dead enemies must not inherit the live actor's tag semantics.
 // Sources: https://github.com/jonof/jfduke3d/blob/master/src/game.c (spawn),
@@ -60,14 +75,7 @@ inline SpriteLotags spriteLotags(int tile)
     default:
         break;
     }
-    // Include the on/off artwork for switches, plus all four multiswitch states.
-    constexpr int switches[] = {130, 132, 134, 136, 138, 140, 162, 164, 166,
-                               168, 170, 712, 860, 862, 864, 1111, 1122, 1142, 1155};
-    bool isSwitch = tile >= 146 && tile <= 149;
-    for (int base : switches) {
-        if (tile == base || tile == base + 1) { isSwitch = true; }
-    }
-    if (isSwitch) {
+    if (isSwitchTile(tile)) {
         return {"Switch: activation channel matching activators/effects. Multiswitch states use consecutive channels. -1 (65535) ends the level.",
                 {{0, "Inactive switch"}, {-1, "End level (65535)"}}};
     }
