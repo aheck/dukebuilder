@@ -1126,7 +1126,8 @@ MapEditor::MapEditor(QWidget *parent) : QGraphicsView(parent), m_scene(new MapSc
     });
     setBackgroundBrush(Qt::black);
     setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-    setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
+    // Repaint the grid consistently as the drawing preview changes bounds.
+    setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
     setTransformationAnchor(QGraphicsView::NoAnchor);
     setResizeAnchor(QGraphicsView::AnchorViewCenter);
     setDragMode(QGraphicsView::NoDrag);
