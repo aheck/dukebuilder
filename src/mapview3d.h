@@ -65,6 +65,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 private:
     friend struct MapView3DTest;
 #ifdef Q_OS_MACOS
@@ -114,6 +115,7 @@ private:
     DukeRenderer *m_renderer = nullptr;
     bool m_sokol = false;
     bool m_active = false;
+    bool m_resumeOnShow = false;
     bool m_captured = false;
     bool m_doubleClickSelectionArmed = false;
     bool m_hover = true;

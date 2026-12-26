@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include <QDialog>
+#include <QDockWidget>
 #include <QStackedWidget>
 #include <QDir>
 #include <QTextBrowser>
@@ -281,6 +282,45 @@ int main(int argc, char **argv)
         require(editor->document() == fixture, "Preview sizes leave editor properties unchanged");
         view->stop();
         std::cout << "In-game sprite scaling passed\n";
+        return 0;
+    }
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--restore") {
+        MapDocument fixture;
+        require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");
+        editor->recoverDocument(fixture, {});
+        auto *dock = window.findChild<QDockWidget *>("PropertiesDock");
+        require(dock && dock->isVisible(), "Properties initially visible");
+        editor->centerOn(0, 0);
+        editor->setFocus();
+        QCursor::setPos(editor->viewport()->mapToGlobal(editor->viewport()->rect().center()));
+        QTest::keyClick(editor, Qt::Key_Q);
+        QTest::qWait(200);
+        require(view->isVisible(), "Enter 3D");
+        QTest::keyClick(view, Qt::Key_Escape);
+        QTest::keyClick(view, Qt::Key_Escape);
+        const auto camera = MapView3DTest::camera(*view);
+        for (bool visible : {true, false}) {
+            dock->setVisible(visible);
+            QTest::qWait(100);
+            const auto before = view->grabFramebuffer();
+            require(!before.isNull(), "Rendered frame before minimizing");
+            window.showMinimized();
+            QTest::qWait(200);
+            QSignalSpy frames(view, &QOpenGLWidget::frameSwapped);
+            window.showNormal();
+            require(QTest::qWaitForWindowExposed(&window), "Restore window");
+            QTest::qWait(300);
+            require(dock->isVisible() == visible, "Restore user's dock visibility");
+            require(view->isVisible() && frames.count() > 1, "3D rendering resumes");
+            require(QWidget::mouseGrabber() != view, "Restoring leaves mouse released");
+            require(view->grabFramebuffer() == before, "Restored scene matches the original frame");
+            const auto restored = MapView3DTest::camera(*view);
+            require(restored.position[0] == camera.position[0] && restored.position[1] == camera.position[1]
+                    && restored.position[2] == camera.position[2], "Restore camera position");
+        }
+        QTest::keyClick(view, Qt::Key_Q);
+        require(editor->isVisible() && dock->isHidden(), "Return to 2D with dock still hidden");
+        std::cout << "3D minimize and restore passed\n";
         return 0;
     }
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--gravity") {

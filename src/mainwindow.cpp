@@ -1252,7 +1252,9 @@ MainWindow::MainWindow(QWidget *parent)
     auto *propertyEditorAction = viewMenu->addAction("&Property Editor");
     propertyEditorAction->setCheckable(true);
     propertyEditorAction->setChecked(!propertiesDock->isHidden());
-    connect(propertyEditorAction, &QAction::toggled,
+    // Dock visibility also changes when the whole window is minimized.
+    // Only a user action should explicitly show or hide the dock.
+    connect(propertyEditorAction, &QAction::triggered,
             propertiesDock, &QDockWidget::setVisible);
     connect(propertiesDock, &QDockWidget::visibilityChanged,
             propertyEditorAction, &QAction::setChecked);

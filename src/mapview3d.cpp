@@ -198,6 +198,7 @@ void MapView3D::stop()
     m_selection.clear();
     ++m_selectionRevision;
     m_active = false;
+    m_resumeOnShow = false;
     m_timer.stop();
     releaseLook();
 }
@@ -1415,6 +1416,22 @@ void MapView3D::focusOutEvent(QFocusEvent *event)
 }
 void MapView3D::hideEvent(QHideEvent *event)
 {
-    stop();
+    // Minimizing hides the widget without leaving the 3D session. Pause
+    // only a running timer so a modal editor keeps control of its own pause.
+    if (m_active && m_timer.isActive()) {
+        m_timer.stop();
+        m_resumeOnShow = true;
+    }
+    releaseLook();
     QOpenGLWidget::hideEvent(event);
+}
+void MapView3D::showEvent(QShowEvent *event)
+{
+    QOpenGLWidget::showEvent(event);
+    if (m_resumeOnShow) {
+        m_resumeOnShow = false;
+        m_clock.restart();
+        m_timer.start();
+        update();
+    }
 }
