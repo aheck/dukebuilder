@@ -785,7 +785,7 @@ void MapDocumentTest::testAttachedSectorsInheritHeights()
     QVERIFY2(attached.sectors()[3].floorTexture == 123 && attached.sectors()[3].ceilingTexture == 456,
              "Single-vertex attachment inherits textures");
     QVERIFY2(attached.addPolyline({{4096, 0}, {5120, 0}, {5120, 1024}, {4096, 1024}}, true), "Draw detached room");
-    QVERIFY2(attached.sectors()[4].floorz == 0 && attached.sectors()[4].ceilingz == -8192,
+    QVERIFY2(attached.sectors()[4].floorz == 0 && attached.sectors()[4].ceilingz == -16384,
              "Detached room retains default heights");
     checkDocumentConsistency(attached);
 }
@@ -1206,7 +1206,7 @@ void MapDocumentTest::testSubdivideRaisedInnerSector()
     QVERIFY2(raised.addPolyline(points, closed), "Subdivide raised inner sector");
     // Inner subdivision produces two pieces and the surrounding room
     QCOMPARE(raised.sectors().size(), 3);
-    QVERIFY2(raised.sectors()[0].floorz == 0 && raised.sectors()[0].ceilingz == -8192,
+    QVERIFY2(raised.sectors()[0].floorz == 0 && raised.sectors()[0].ceilingz == -16384,
              "Inner subdivision preserves surrounding room heights");
     for (std::size_t s = 1; s < raised.sectors().size(); ++s) {
         QVERIFY2(raised.sectors()[s].floorz == -2048 && raised.sectors()[s].ceilingz == -6144,
@@ -1231,7 +1231,7 @@ void MapDocumentTest::testNestedSectorHeightInheritance()
     QVERIFY2(nestedHeights.sectors()[2].floorz == 2048 && nestedHeights.sectors()[2].ceilingz == -12288,
              "Nearest parent supplies heights");
     QVERIFY2(nestedHeights.addPolyline({{2000, 0}, {3000, 0}, {3000, 1000}, {2000, 1000}}, true), "Outside room");
-    QVERIFY2(nestedHeights.sectors()[3].floorz == 0 && nestedHeights.sectors()[3].ceilingz == -8192,
+    QVERIFY2(nestedHeights.sectors()[3].floorz == 0 && nestedHeights.sectors()[3].ceilingz == -16384,
              "Outside room uses defaults");
     QVERIFY2(nestedHeights.sectors()[0].floorz == 4096 && nestedHeights.sectors()[1].floorz == 2048
                  && nestedHeights.sectors()[2].ceilingz == -12288,

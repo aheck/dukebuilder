@@ -2573,7 +2573,7 @@ void MapEditor::filterEditingHeight()
     for (auto *box : {&top, &bottom}) {
         box->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
     }
-    top.setValue(-8192);
+    top.setValue(MapDocument::Sector{}.ceilingz);
     bottom.setValue(0);
     layout.addRow("Top Z (smaller):", &top);
     layout.addRow("Bottom Z (larger):", &bottom);

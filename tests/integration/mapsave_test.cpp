@@ -379,7 +379,7 @@ void MapSaveTest::testSubdivideImportedBox()
     files.save(subdivided, subdividedPath);
     MapDocument loaded;
     files.open(loaded, subdividedPath);
-    QVERIFY2(loaded.sectors().size() == 4 && loaded.sectors()[0].floorz == 0 && loaded.sectors()[0].ceilingz == -8192,
+    QVERIFY2(loaded.sectors().size() == 4 && loaded.sectors()[0].floorz == 0 && loaded.sectors()[0].ceilingz == -16384,
              "Subdivision preserves enclosing room after reload");
     for (std::size_t s = 1; s < loaded.sectors().size(); ++s) {
         QVERIFY2(loaded.sectors()[s].floorz == -2048 && loaded.sectors()[s].ceilingz == -6144
@@ -944,7 +944,7 @@ void MapSaveTest::testCheckMapDiagnostics()
     QVERIFY2(!result.valid && result.target == MapCheckResult::Target::PlayerStart,
              "Check Map locates player Z error from libduke");
     checked = before;
-    checked.setSectorFloorZ(0, -16384);
+    checked.setSectorFloorZ(0, checked.sectors()[0].ceilingz - 256);
     result = checkMap(checked);
     QVERIFY2(!result.valid && result.target == MapCheckResult::Target::Sector && result.id == 0,
              "Check Map locates inverted sector");

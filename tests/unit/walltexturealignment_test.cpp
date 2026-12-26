@@ -24,6 +24,7 @@ struct WallAlignmentFixture {
     {
         QVERIFY2(map.addPolyline({{0, 0}, {1024, 0}, {1024, 1024}, {0, 1024}}, true), "Create room");
         QCOMPARE(map.sectors().size(), 1u);
+        map.setSectorCeilingZ(0, -8192); // Fixed origin for the expected vertical texture offsets.
         QCOMPARE(map.sectors()[0].walls.size(), 4u);
         for (std::size_t i = 0; i < map.sectors()[0].walls.size(); ++i) {
             const auto wall = target(map, 0, i);

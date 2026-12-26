@@ -17,6 +17,7 @@ class PreviewCameraTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void testDefaultRoomHeadroom();
     void testGravity();
     void testPlacement_data();
     void testPlacement();
@@ -26,6 +27,16 @@ private slots:
     void testPlaytestPlacement();
     void testPlaytestLayers();
 };
+
+void PreviewCameraTest::testDefaultRoomHeadroom()
+{
+    const auto map = room();
+    auto camera = GravityCamera::locate(map, {{1024, 1024}, -6144, 0, 0});
+    QVERIFY(camera);
+    camera->move(map, {}, 1);
+    QCOMPARE(camera->z, -40.0 * 256);
+    QCOMPARE(camera->z - map.sectors()[0].ceilingz, 24.0 * 256);
+}
 
 void PreviewCameraTest::testGravity()
 {
@@ -83,7 +94,7 @@ void PreviewCameraTest::testPlacement()
     QString error;
     auto snapshot = original;
     QVERIFY2(placePreviewCamera(snapshot, point, error), "place camera");
-    QVERIFY2(snapshot.playerStart().z < 0 && snapshot.playerStart().z > -8192, "vertical placement");
+    QVERIFY2(snapshot.playerStart().z < 0 && snapshot.playerStart().z > snapshot.sectors()[0].ceilingz, "vertical placement");
     bool valid = withBuildMap(snapshot, error, [&](DukeMapFile &map, QString &) {
         return duke_map_sector_classify_point(&map, 0, map.posx, map.posy) == DUKE_MAP_POINT_INSIDE;
     });
@@ -125,7 +136,7 @@ void PreviewCameraTest::testSlopedFloor()
     sector.floorheinum = 256;
     document.setSector(0, sector);
     QVERIFY2(placePreviewCamera(document, {1024, 1024}, error), "sloped start");
-    QVERIFY2(std::abs(document.playerStart().z - (-3584)) < 1, "slope height");
+    QVERIFY2(std::abs(document.playerStart().z - (-5120)) < 1, "slope height");
 }
 
 void PreviewCameraTest::testPlaytestPlacement()
@@ -140,11 +151,11 @@ void PreviewCameraTest::testPlaytestPlacement()
     const auto original = document;
     QVERIFY(!placePlaytestStart(document, {-10, 500}, std::nullopt, error));
     QVERIFY(!placePlaytestStart(document, {0.1, 500}, std::nullopt, error));
-    QVERIFY(!placePlaytestStart(document, {512, 512}, -9000, error));
+    QVERIFY(!placePlaytestStart(document, {512, 512}, -17000, error));
     QVERIFY(document == original);
     QVERIFY(placePlaytestStart(document, {537.8, 1024}, std::nullopt, error));
     QCOMPARE(document.playerStart().position, QPointF(538, 1024));
-    QCOMPARE(document.playerStart().z, -3584.0);
+    QCOMPARE(document.playerStart().z, -5120.0);
     QCOMPARE(document.playerStart().angle, 90.0);
     document.setSectorCeilingZ(0, -256);
     QVERIFY(!placePlaytestStart(document, {512, 512}, std::nullopt, error));

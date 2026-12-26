@@ -70,7 +70,7 @@ public:
         std::vector<std::size_t> loopStarts;
         [[nodiscard]] std::size_t nextWallIndex(std::size_t index) const;
         qreal floorz = 0.0;
-        qreal ceilingz = -8192.0;
+        qreal ceilingz = -64 * 256; // 64 units of clearance in a new room.
         int floorTexture = 0;
         int ceilingTexture = 0;
         int hitag = 0;

@@ -158,6 +158,9 @@ wall.
 When a drawn line splits an existing sector, both pieces keep that sector's floor
 and ceiling heights and textures. This also applies to raised inner sectors.
 
+Standalone rooms start 64 units tall (floor Z 0, ceiling Z −16384). This leaves
+24 units above Duke’s standing eye height in gravity mode.
+
 New rooms attached to existing sector vertices inherit that sector's floor and
 ceiling heights and textures. If several sectors qualify, the first attachment point in
 drawing order chooses the source, with the lowest sector number breaking ties.

@@ -421,7 +421,7 @@ void TrorTest::testExtendCeiling()
     QString error;
     auto above = room();
     QVERIFY2(above.extendTror(0, false, 16384, error) == 1, qPrintable(error));
-    QVERIFY2(above.sectors()[1].floorz == -8192 && above.sectors()[1].ceilingz == -24576, "Extend ceiling upward");
+    QVERIFY2(above.sectors()[1].floorz == -16384 && above.sectors()[1].ceilingz == -32768, "Extend ceiling upward");
     fixture.roundTrip(above, 9);
 }
 
