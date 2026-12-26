@@ -25,7 +25,8 @@ QString content(bool threeD)
         + "</h1><p>Shortcuts apply when the map viewport has focus. This window can stay open while you edit.</p>";
     if (threeD) {
         html += section("Navigation", {
-            {"W / S", "Fly forward/backward along the viewing direction, including pitch."},
+            {"G", "Toggle gravity. Walk at player eye height, climb steps up to 20 units and fall from ledges."},
+            {"W / S", "Move forward/backward. Free flight follows pitch, walking stays level."},
             {"A / D", "Strafe left/right. A aligns textures instead when a multi-selection includes walls."}, {"Shift", "Move faster."},
             {"Mouse", "Look around while the mouse is captured."},
             {"Escape", "Clear the selection while keeping mouse look active. With no selection, release the mouse."}, {"Left click in viewport", "Resume mouse look if released. While mouse look is active, select the highlighted surface or sprite; click it again or click empty space to clear selection."},
@@ -54,7 +55,7 @@ QString content(bool threeD)
             {"O", "Stick the highlighted sprite to the nearest wall of its sector. Position and alignment change; height and tags are retained."}
         });
         html += "<p>Wheel edits keep targeting the orange selection when you look away. Multi-selection supports shade, height, slope, and texture edits as one undoable batch. Heights skip walls; slopes affect floors, ceilings, and floor-aligned sprites; surface panning/scaling skip sprites. Ctrl+C samples the highlight; Ctrl+V applies the copied tile to the multi-selection. "
-                "This is a free-flight preview without collision or game simulation.</p>";
+                "Each 3D session starts in free flight.</p>";
     } else {
         html += section("Modes and view", {
             {"Ctrl+D", "Draw mode."}, {"L", "Lines mode."}, {"V", "Vertices mode."},

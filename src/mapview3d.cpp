@@ -139,6 +139,7 @@ bool MapView3D::start(const MapDocument &document, const QPointF &pointer, QStri
     doneCurrent();
     if (!ok) { return false; }
     m_playerMarker.setStart(document, document.playerStart());
+    m_gravity.reset();
     m_snapshot = std::move(snapshot);
     m_selection.clear();
     ++m_selectionRevision;
@@ -235,7 +236,18 @@ void MapView3D::paintGL()
     float right = m_keys.contains(Qt::Key_D) - m_keys.contains(Qt::Key_A);
     float length = std::max(1.0f, std::hypot(forward, right));
     float step = (m_keys.contains(Qt::Key_Shift) ? 8.0f : 2.0f) * dt / length;
-    duke_camera_move(&m_camera, forward*step, right*step);
+    if (m_gravity) {
+        // Use the same movement axes as flight, but ignore pitch while walking.
+        DukeCamera motion{};
+        motion.yaw = m_camera.yaw;
+        duke_camera_move(&motion, forward * step, right * step);
+        m_gravity->move(m_snapshot, {motion.position[0] * 1024.0, motion.position[2] * 1024.0}, dt);
+        m_camera.position[0] = m_gravity->position.x() / 1024.0;
+        m_camera.position[1] = -m_gravity->z / 16384.0;
+        m_camera.position[2] = m_gravity->position.y() / 1024.0;
+    } else {
+        duke_camera_move(&m_camera, forward * step, right * step);
+    }
     float matrix[16];
     if (!duke_camera_view_projection(&m_camera, float(width())/height(), matrix)) { return; }
     QPoint pointer = mapFromGlobal(QCursor::pos());
@@ -320,6 +332,21 @@ void MapView3D::updateSurfaceStatus()
 }
 void MapView3D::keyPressEvent(QKeyEvent *event)
 {
+    if (event->key() == Qt::Key_G && !(event->modifiers() & ~Qt::ShiftModifier)) {
+        if (!event->isAutoRepeat() && m_active) {
+            const bool enabling = !m_gravity;
+            if (enabling) {
+                m_gravity = GravityCamera::locate(m_snapshot, playtestStart());
+            } else {
+                m_gravity.reset();
+            }
+            if (statusMessage) {
+                statusMessage(m_gravity ? "Gravity on" : enabling
+                    ? "Move inside a sector to enable gravity." : "Gravity off — free flight");
+            }
+        }
+        return;
+    }
     if ((event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown)
         && event->modifiers().testFlag(Qt::ControlModifier)) {
         if (!event->isAutoRepeat()) alignSpritesToSurface(event->key() == Qt::Key_PageDown);
@@ -895,6 +922,9 @@ bool MapView3D::applySnapshot(MapDocument candidate)
         duke_renderer_set_sprite_picking_enabled(m_renderer, true);
         duke_renderer_set_tror_planes_visible(m_renderer, m_trorPlanes);
         m_snapshot = std::move(candidate);
+        if (m_gravity) {
+            m_gravity = GravityCamera::locate(m_snapshot, playtestStart());
+        }
         m_playerMarker.updateFloor(m_snapshot);
         syncSelection();
     }

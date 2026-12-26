@@ -1,5 +1,5 @@
 #pragma once
-#include "mapdocument.h"
+#include "previewcamera.h"
 #include "playerstartmarker.h"
 #include <QOpenGLWidget>
 #include <QElapsedTimer>
@@ -108,6 +108,7 @@ private:
     QElapsedTimer m_clock;
     QSet<int> m_keys;
     DukeCamera m_camera{};
+    std::optional<GravityCamera> m_gravity;
     DukeRenderer *m_renderer = nullptr;
     bool m_sokol = false;
     bool m_active = false;

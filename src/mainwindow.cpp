@@ -148,6 +148,8 @@ MainWindow::MainWindow(QWidget *parent)
     auto *gridAction = editorToolBar->addAction(toolbarIcon(ToolbarSymbol::Grid), "Grid");
     gridAction->setCheckable(true);
     gridAction->setChecked(editor->isGridVisible());
+    gridAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    editor->addAction(gridAction);
     gridAction->setShortcut(QKeySequence(Qt::Key_G));
     gridAction->setToolTip("Show or hide the grid (G)");
     connect(gridAction, &QAction::toggled, editor, &MapEditor::setGridVisible);

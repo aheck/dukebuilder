@@ -320,7 +320,10 @@ or modifying the player start. Invalid/incomplete maps produce an explanatory
 message and remain in 2D. The renderer currently uses the first configured GRP
 it can render with; it does not combine multiple archives.
 
-- **W/S:** fly forward/backward along the viewing direction, including pitch.
+- **G:** toggle gravity in 3D. Each session starts in free flight. Gravity
+  settles the camera 40 units above the floor where space allows, climbs
+  steps up to 20 units high and lets you fall from ledges.
+- **W/S:** move forward/backward. Only free flight follows the viewing pitch.
 - **A/D:** strafe horizontally. With a multi-selection containing walls, **A**
   instead aligns connected selected wall textures to the pointed-at selected
   wall. The reference and texture scales stay unchanged; the operation is one
@@ -358,7 +361,7 @@ it can render with; it does not combine multiple archives.
   Texture edits persist in the map and save normally.
 - **Q:** return to 2D.
 
-This is a free-flight preview with no collision or game simulation. The
+Gravity checks sector walls and slopes. Sprites and gameplay effects are ignored. The
 libduke renderer's current rendering limitations also apply here.
 
 `meson test -C build` includes camera-placement and snapshot tests. For a desktop

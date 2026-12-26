@@ -283,6 +283,39 @@ int main(int argc, char **argv)
         std::cout << "In-game sprite scaling passed\n";
         return 0;
     }
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--gravity") {
+        MapDocument fixture;
+        require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");
+        fixture.setSectorCeilingZ(0, -16384);
+        editor->recoverDocument(fixture, {});
+        editor->setFocus();
+        QTest::qWait(100);
+        const bool grid = editor->isGridVisible();
+        QTest::keyClick(editor, Qt::Key_G);
+        require(editor->isGridVisible() != grid, "G still toggles grid in 2D");
+        QTest::keyClick(editor, Qt::Key_G);
+        auto *views = qobject_cast<QStackedWidget *>(window.centralWidget());
+        views->setCurrentWidget(view);
+        QTest::qWait(100);
+        QString error;
+        require(view->start(fixture, {-1024, 0}, error), error.toUtf8().constData());
+        view->releaseMouseLook();
+        auto camera = MapView3DTest::camera(*view);
+        camera.position[1] = 0.875f;
+        MapView3DTest::setCamera(*view, camera);
+        QTest::qWait(150);
+        require(MapView3DTest::camera(*view).position[1] == 0.875f, "Free flight by default");
+        QTest::keyClick(view, Qt::Key_G);
+        QTest::qWait(700);
+        require(MapView3DTest::camera(*view).position[1] == 0.625f, "Gravity settles at eye height");
+        QTest::keyClick(view, Qt::Key_G);
+        MapView3DTest::setCamera(*view, camera);
+        QTest::qWait(200);
+        require(MapView3DTest::camera(*view).position[1] == 0.875f, "Free flight restored");
+        require(editor->isGridVisible() == grid, "Gravity leaves grid unchanged");
+        view->stop();
+        return 0;
+    }
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--player-start") {
         MapDocument fixture;
         require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");

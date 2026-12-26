@@ -177,3 +177,114 @@ std::optional<double> playerStartFloor(const MapDocument &document, const MapDoc
     }
     return ambiguous ? std::nullopt : result;
 }
+
+std::optional<GravityCamera> GravityCamera::locate(const MapDocument &map, const MapDocument::PlayerStart &eye)
+{
+    std::optional<GravityCamera> result;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (auto id : map.sectorsAt(eye.position)) {
+        const auto &room = map.sectors()[id];
+        const double floor = surfaceZ(map, room, eye.position, true);
+        const double ceiling = surfaceZ(map, room, eye.position, false);
+        const double distance = std::max({0.0, eye.z - floor, ceiling - eye.z});
+        if (floor > ceiling && distance < nearest) {
+            nearest = distance;
+            result = GravityCamera{eye.position, eye.z, id};
+        }
+    }
+    return result;
+}
+
+void GravityCamera::move(const MapDocument &map, QPointF displacement, double seconds)
+{
+    // EDuke32's normal standing offsets, in Build Z coordinates (positive down).
+    constexpr double eyeHeight = 40 * 256;
+    constexpr double stepHeight = 20 * 256;
+    constexpr double clearance = 4 * 256;
+    auto standingZ = [&](const MapDocument::Sector &room, QPointF p) {
+        const double floor = surfaceZ(map, room, p, true);
+        const double ceiling = surfaceZ(map, room, p, false);
+        return std::max(floor - eyeHeight, std::min(ceiling + clearance, (floor + ceiling) / 2));
+    };
+
+    const auto &initial = map.sectors()[sector];
+    const double initialTarget = standingZ(initial, position);
+    z = std::min(initialTarget, std::max(z, surfaceZ(map, initial, position, false) + clearance));
+
+    // Process portals in travel order so even a sprint cannot skip a narrow stair.
+    constexpr double inset = 0.01;
+    for (int pass = 0; pass < 64 && displacement.manhattanLength() > inset; ++pass) {
+        const auto &room = map.sectors()[sector];
+        const QLineF travel(position, position + displacement);
+        const auto direction = displacement / travel.length();
+        const MapDocument::Wall *hit = nullptr;
+        double distance = travel.length();
+        for (auto id : room.walls) {
+            const auto &wall = map.walls()[id];
+            QLineF edge(map.vertices()[wall.start].position, map.vertices()[wall.end].position);
+            QPointF point;
+            if (travel.intersects(edge, &point) != QLineF::BoundedIntersection) { continue; }
+            const double along = QLineF(position, point).length();
+            if (along < 1e-8 && sectorPath(map, room).contains(position + direction * inset)) { continue; }
+            if (along <= distance) {
+                distance = along;
+                hit = &wall;
+            }
+        }
+
+        const auto edgePoint = position + direction * distance;
+        const double floor = surfaceZ(map, room, edgePoint, true);
+        const double ceiling = surfaceZ(map, room, edgePoint, false);
+        if (floor <= ceiling) { break; }
+        const bool grounded = z >= standingZ(room, position);
+        if (grounded || z > standingZ(room, edgePoint)) {
+            z = standingZ(room, edgePoint);
+        }
+        if (!hit) {
+            position = edgePoint;
+            break;
+        }
+
+        const bool forward = hit->forwardSector == sector;
+        const auto next = forward ? hit->reverseSector : hit->forwardSector;
+        const auto &side = forward ? hit->forwardSide : hit->reverseSide;
+        const QPointF beyond = edgePoint + direction * inset;
+        if (next && !(side.cstat & 1) && distance + inset <= travel.length()) {
+            const auto &other = map.sectors()[*next];
+            const double nextFloor = surfaceZ(map, other, edgePoint, true);
+            const double nextCeiling = surfaceZ(map, other, edgePoint, false);
+            if (std::min(floor, nextFloor) > std::max(ceiling, nextCeiling)
+                && floor - nextFloor <= stepHeight
+                && (nextCeiling <= ceiling || z >= nextCeiling + clearance)
+                && sectorPath(map, other).contains(beyond)) {
+                sector = *next;
+                position = beyond;
+                displacement = travel.p2() - position;
+                z = std::min(z, standingZ(other, position));
+                continue;
+            }
+        }
+
+        // Stop just inside a blocking wall and slide along its tangent.
+        position += direction * std::max(0.0, distance - inset);
+        const auto tangent = map.vertices()[hit->end].position - map.vertices()[hit->start].position;
+        const double lengthSquared = QPointF::dotProduct(tangent, tangent);
+        if (lengthSquared == 0) { break; }
+        displacement = tangent * (QPointF::dotProduct(travel.p2() - position, tangent) / lengthSquared);
+    }
+
+    // Use game ticks independently of the viewport refresh rate.
+    const auto &room = map.sectors()[sector];
+    const double target = standingZ(room, position);
+    z = std::max(z, std::min(target, surfaceZ(map, room, position, false) + clearance));
+    ticks += seconds * 30;
+    while (ticks >= 1) {
+        ticks -= 1;
+        velocity = std::min(6144.0, velocity + 256);
+        z = std::min(target, z + velocity);
+    }
+    if (z >= target) {
+        z = target;
+        velocity = 0;
+    }
+}

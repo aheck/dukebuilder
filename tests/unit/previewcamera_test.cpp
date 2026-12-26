@@ -17,6 +17,7 @@ class PreviewCameraTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void testGravity();
     void testPlacement_data();
     void testPlacement();
     void testSlopedFloor();
@@ -25,6 +26,46 @@ private slots:
     void testPlaytestPlacement();
     void testPlaytestLayers();
 };
+
+void PreviewCameraTest::testGravity()
+{
+    auto map = room();
+    QVERIFY(map.addPolyline({{2048,0},{4096,0},{4096,2048},{2048,2048}}, true));
+    map.setSectorCeilingZ(0, -24576);
+    map.setSectorCeilingZ(1, -24576);
+    map.setSectorFloorZ(1, -5121);
+    auto camera = GravityCamera::locate(map, {{1024,1024}, -20000, 0, 0});
+    QVERIFY(camera);
+    camera->move(map, {}, 1.0 / 30);
+    QCOMPARE(camera->z, -19744.0);
+    camera->move(map, {}, 1);
+    QCOMPARE(camera->z, -10240.0);
+
+    camera->move(map, {1500,0}, 0.1);
+    QCOMPARE(camera->sector, 0u);
+    QVERIFY(camera->position.x() < 2048);
+    map.setSectorFloorZ(1, -5120);
+    camera->move(map, {512,0}, 0.1);
+    QCOMPARE(camera->sector, 1u);
+    QCOMPARE(camera->z, -15360.0);
+    camera->move(map, {-1024,0}, 1.0 / 30);
+    QCOMPARE(camera->sector, 0u);
+    QCOMPARE(camera->z, -15104.0);
+    camera->move(map, {-4096,0}, 1);
+    QVERIFY(camera->position.x() > 0);
+    QCOMPARE(camera->z, -10240.0);
+
+    auto slope = map.sectors()[0];
+    slope.floorstat = 2;
+    slope.floorheinum = 256;
+    map.setSector(0, slope);
+    camera->move(map, {}, 1);
+    camera->move(map, {0,512}, 0.01);
+    QCOMPARE(camera->z, -10240.0 + 1536);
+    map.setSectorCeilingZ(0, -8192);
+    camera->move(map, {}, 1);
+    QCOMPARE(camera->z, -7168.0);
+}
 
 void PreviewCameraTest::testPlacement_data()
 {
