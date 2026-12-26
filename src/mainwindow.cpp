@@ -415,6 +415,19 @@ MainWindow::MainWindow(QWidget *parent)
     editor->addAction(addSpriteAction);
     connect(addSpriteAction, &QAction::triggered, editor, &MapEditor::addSprite);
     editorToolBar->addSeparator();
+    const auto addGradient = [editorToolBar, editor](bool floor) {
+        const auto symbol = floor ? ToolbarSymbol::FloorGradient : ToolbarSymbol::CeilingGradient;
+        auto *action = editorToolBar->addAction(toolbarIcon(symbol),
+            floor ? "Create Floor Gradient" : "Create Ceiling Gradient");
+        action->setObjectName(floor ? "floorGradientAction" : "ceilingGradientAction");
+        action->setToolTip(action->text() + "\nSelect at least three sectors. "
+                           "Follow shared walls or use spatial order. The end heights stay fixed.");
+        connect(action, &QAction::triggered, editor, [editor, floor] { editor->createHeightGradient(floor); });
+        return action;
+    };
+    auto *floorGradient = addGradient(true);
+    auto *ceilingGradient = addGradient(false);
+    editorToolBar->addSeparator();
     editorToolBar->addAction(moveAction);
     editorToolBar->addAction(rotateAction);
     editorToolBar->addAction(mirrorHorizontalAction);
@@ -693,6 +706,9 @@ MainWindow::MainWindow(QWidget *parent)
     const auto updatePlacementActions = [=] {
         const bool in2D = views->currentWidget() == editor;
         const auto mode = static_cast<MapEditor::Mode>(modeGroup->checkedAction()->data().toInt());
+        const bool gradient = in2D && editor->canCreateHeightGradient();
+        floorGradient->setEnabled(gradient);
+        ceilingGradient->setEnabled(gradient);
         extrudeAction->setEnabled(in2D && editor->canExtrudeSelection());
         moveAction->setEnabled(in2D && mode != MapEditor::Mode::Draw
                                && !editor->scene()->selectedItems().empty());

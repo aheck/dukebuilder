@@ -24,6 +24,8 @@ private slots:
     void testStartingPoints();
     void testMultiplayerValidation();
     void testExtrudeWallFromMenu();
+    void testHeightGradients();
+    void testLoweredCeilingGradient();
     void testSavePendingProperty();
     void testDocumentReplacement_data();
     void testDocumentReplacement();

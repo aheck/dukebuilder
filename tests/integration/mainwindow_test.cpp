@@ -1,3 +1,5 @@
+#include <QGraphicsItem>
+#include <cmath>
 #include <QCheckBox>
 #include <QTableWidget>
 #include <QStackedWidget>
@@ -15,6 +17,7 @@
 #include <QLineEdit>
 #include <QTreeWidget>
 #include <QToolButton>
+#include <QToolBar>
 #include <QComboBox>
 #include <QLabel>
 #include <QDataStream>
@@ -214,6 +217,195 @@ void MainWindowTest::testMultiplayerValidation()
     check->trigger();
     QVERIFY(navigated);
     QCOMPARE(editor->scene()->selectedItems().size(), 1);
+}
+
+void MainWindowTest::testLoweredCeilingGradient()
+{
+    // A wide left landing touches every stair. Sorting just by center spread
+    // starts at the top stair instead of the landing for the floor gradient.
+    MapDocument landing;
+    QVERIFY(landing.addPolyline({{-1536,0}, {0,0}, {0,2048}, {-1536,2048}}, true));
+    for (int i = 0; i < 9; ++i) {
+        const double y = 256 * i;
+        const double width = 512 + 64 * i;
+        QVERIFY(landing.addPolyline({{0,y}, {width,y}, {width,y+256}, {0,y+256}}, true));
+    }
+    for (int i = 0; i < 10; ++i) {
+        landing.setSectorCeilingZ(i, -118912);
+    }
+    landing.setSectorFloorZ(9, -66560);
+    auto *bar = window->findChild<QToolBar *>("EditorToolBar");
+    QVERIFY(bar);
+    for (int startZ : {-117760, -70656, -26752}) {
+        landing.setSectorCeilingZ(0, startZ);
+        editor->recoverDocument(landing, {});
+        editor->setMode(MapEditor::Mode::Sectors);
+        for (auto *item : editor->scene()->items()) {
+            if (item->data(Qt::UserRole + 2).isValid()) { item->setSelected(true); }
+        }
+        auto expected = landing;
+        for (bool floor : {true, false}) {
+            QCOMPARE(editor->scene()->selectedItems().size(), 10);
+            const auto name = floor ? "floorGradientAction" : "ceilingGradientAction";
+            auto *action = bar->findChild<QAction *>(name);
+            QVERIFY(action && action->isEnabled());
+            auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(action));
+            QVERIFY(button);
+            button->click();
+            for (int i = 1; i < 9; ++i) {
+                if (floor) {
+                    expected.setSectorFloorZ(i, std::round(-66560.0 * i / 9));
+                } else {
+                    expected.setSectorCeilingZ(i, std::round(startZ + (-118912 - startZ) * i / 9.0));
+                }
+            }
+            QVERIFY(editor->document() == expected);
+        }
+        editor->undo();
+        editor->undo();
+        QVERIFY(editor->document() == landing);
+    }
+
+    auto *action = window->findChild<QAction *>("ceilingGradientAction");
+    QVERIFY(action);
+    // Seven equal ceilings and a lower leftmost room. In the bent layout
+    // both ends of the wall-connected path are on the right, at equal Z.
+    for (bool bent : {false, true}) {
+        MapDocument map;
+        std::vector<QPointF> centers;
+        for (int i = 0; i < 8; ++i) {
+            const double x = 256 * (bent ? (i + 1) / 2 : i);
+            const double y = bent && i > 0 && i % 2 == 0 ? 512 : 0;
+            const double h = bent && i == 0 ? 768 : 256;
+            QVERIFY(map.addPolyline({{x,y}, {x+256,y}, {x+256,y+h}, {x,y+h}}, true));
+            centers.emplace_back(x + 128, y + h / 2);
+        }
+        map.setSectorCeilingZ(0, -9216);
+        map.setSectorFloorZ(3, -1024);
+        editor->recoverDocument(map, {});
+        editor->setMode(MapEditor::Mode::Sectors);
+        editor->centerOn(bent ? 640 : 1024, 384);
+        for (int i = 7; i >= 0; --i) {
+            QTest::mouseClick(editor->viewport(), Qt::LeftButton, i == 7 ? Qt::NoModifier : Qt::ShiftModifier,
+                              editor->mapFromScene(centers[i]));
+        }
+        QCOMPARE(editor->scene()->selectedItems().size(), 8);
+        if (!bent) {
+            // Identical floor endpoints must not erase the raised middle floor.
+            editor->createHeightGradient(true);
+            QVERIFY(editor->document() == map);
+            QCOMPARE(editor->undoStack()->count(), 0);
+        }
+        action->trigger();
+        for (int i = 0; i < 8; ++i) {
+            QCOMPARE(editor->document().sectors()[i].ceilingz, -9216 - i * 1024);
+        }
+        editor->undo();
+        QVERIFY(editor->document() == map);
+    }
+}
+
+void MainWindowTest::testHeightGradients()
+{
+    auto *bar = window->findChild<QToolBar *>("EditorToolBar");
+    QVERIFY(bar);
+    auto *floor = bar->findChild<QAction *>("floorGradientAction");
+    auto *ceiling = bar->findChild<QAction *>("ceilingGradientAction");
+    QVERIFY(floor && ceiling && !floor->isEnabled() && !ceiling->isEnabled());
+    const auto actions = bar->actions();
+    const auto index = actions.indexOf(floor);
+    QVERIFY(index > 0 && index + 2 < actions.size());
+    QVERIFY(actions[index - 1]->isSeparator() && actions[index + 2]->isSeparator());
+    QCOMPARE(actions[index + 1], ceiling);
+    QVERIFY(!floor->icon().isNull() && !ceiling->icon().isNull());
+
+    // A bent staircase, with two extra rooms for testing branches and cycles.
+    MapDocument map;
+    const std::vector<QPointF> origins{{0,0}, {512,0}, {1024,0}, {1024,512}, {512,-512}, {512,512}};
+    for (const auto p : origins) {
+        QVERIFY(map.addPolyline({p, p + QPointF(512,0), p + QPointF(512,512), p + QPointF(0,512)}, true));
+    }
+    map.setSectorFloorZ(3, -4096);
+    map.setSectorCeilingZ(0, -22528);
+    map.setSectorFloorTexture(2, 42);
+    const auto select = [&](int id, bool first = false) {
+        QTest::mouseClick(editor->viewport(), Qt::LeftButton, first ? Qt::NoModifier : Qt::ShiftModifier,
+                          editor->mapFromScene(origins[id] + QPointF(256,256)));
+    };
+    // Equal-height neighbors may also be independent sectors without portal links.
+    for (bool independent : {false, true}) {
+        MapDocument row;
+        std::optional<std::set<MapDocument::SectorId>> scope;
+        if (independent) { scope.emplace(); }
+        for (int i = 0; i < 4; ++i) {
+            const double x = 512 * i;
+            QVERIFY(row.addPolyline({{x,0}, {x+512,0}, {x+512,512}, {x,512}}, true, nullptr, scope));
+        }
+        row.setSectorFloorZ(3, -3072);
+        row.setSectorCeilingZ(3, -22528);
+        editor->recoverDocument(row, {});
+        editor->setMode(MapEditor::Mode::Sectors);
+        editor->centerOn(1024, 256);
+        select(2, true);
+        select(0);
+        select(1);
+        QCOMPARE(editor->scene()->selectedItems().size(), 3);
+        QVERIFY2(floor->isEnabled() && ceiling->isEnabled(), independent ? "Independent row" : "Connected row");
+        floor->trigger();
+        QCOMPARE(editor->undoStack()->count(), 0);
+        QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::ShiftModifier, editor->mapFromScene(1792,256));
+        QVERIFY(floor->isEnabled() && ceiling->isEnabled());
+        floor->trigger();
+        ceiling->trigger();
+        row.setSectorFloorZ(1, -1024);
+        row.setSectorFloorZ(2, -2048);
+        row.setSectorCeilingZ(1, -18432);
+        row.setSectorCeilingZ(2, -20480);
+        QVERIFY(editor->document() == row);
+    }
+    editor->recoverDocument(map, {});
+    editor->setMode(MapEditor::Mode::Sectors);
+    editor->centerOn(768, 256);
+    select(2, true);
+    select(0);
+    QVERIFY(!floor->isEnabled());
+    select(3);
+    QVERIFY(floor->isEnabled() && ceiling->isEnabled()); // Disconnected
+    select(1);
+    QVERIFY(floor->isEnabled() && ceiling->isEnabled());
+    floor->trigger();
+    auto stepped = map;
+    stepped.setSectorFloorZ(1, -1365);
+    stepped.setSectorFloorZ(2, -2731);
+    QVERIFY(editor->document() == stepped);
+    QCOMPARE(editor->undoStack()->count(), 1);
+    QCOMPARE(editor->scene()->selectedItems().size(), 4);
+    floor->trigger();
+    QCOMPARE(editor->undoStack()->count(), 1);
+    ceiling->trigger();
+    auto both = stepped;
+    both.setSectorCeilingZ(1, -20480);
+    both.setSectorCeilingZ(2, -18432);
+    QVERIFY(editor->document() == both);
+    QCOMPARE(editor->undoStack()->count(), 2);
+    editor->undo();
+    QVERIFY(editor->document() == stepped && ceiling->isEnabled());
+    editor->undo();
+    QVERIFY(editor->document() == map && floor->isEnabled());
+    editor->redo();
+    QVERIFY(editor->document() == stepped);
+
+    select(4);
+    QVERIFY(floor->isEnabled() && ceiling->isEnabled()); // Branch
+    select(1, true);
+    select(5);
+    select(3);
+    QVERIFY(floor->isEnabled()); // Three rooms, including a bend
+    floor->trigger();
+    stepped.setSectorFloorZ(5, -2731);
+    QVERIFY(editor->document() == stepped);
+    select(2);
+    QVERIFY(floor->isEnabled() && ceiling->isEnabled()); // Loop
 }
 
 void MainWindowTest::testExtrudeWallFromMenu()

@@ -641,6 +641,23 @@ unrelated flags are preserved. This is a one-time placement; it does not follow
 later wall movement. This intentionally differs from Build's directional
 ornament command.
 
+## Floor and ceiling gradients
+
+In **Sectors mode**, select at least three sectors of any height.
+Click **Create Floor Gradient** or **Create Ceiling Gradient**
+on the toolbar. The two end sectors stay fixed. Each intermediate sector gets
+an equal step in height, rounded to the nearest Build Z coordinate. Selection
+order does not affect the steps. Shared walls define the order along a single
+chain, including bends. For independent rooms, branches or loops, the editor
+sorts sector centers left to right or top to bottom. It prefers the axis
+whose endpoints span both floor and ceiling changes, using the full selection
+width and height to break ties. This also applies when the ends of a chain
+are level on the chosen surface. If neither axis gives a height difference,
+the selection stays unchanged. The status bar reports the endpoints and step size.
+
+The selection stays active so you can apply both gradients. Each button press
+is one undoable edit. Existing slopes are preserved.
+
 ## Joining sectors
 
 In **Sectors mode**, select the sector whose properties you want to keep, then

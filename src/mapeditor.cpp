@@ -50,6 +50,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <tuple>
 
 namespace {
 constexpr qreal sceneExtent = 131072.0;
@@ -4677,6 +4678,147 @@ void MapEditor::drawBackground(QPainter *painter, const QRectF &rect)
         }
         painter->restore();
     }
+}
+
+std::vector<MapDocument::SectorId> MapEditor::gradientChain(bool floor) const
+{
+    if (!canCreateHeightGradient()) { return {}; }
+
+    using Id = MapDocument::SectorId;
+    std::map<Id, std::set<Id>> neighbors;
+    for (const auto id : m_sectorSelectionOrder) {
+        if (id >= m_document.sectors().size()) { return {}; }
+        neighbors.try_emplace(id);
+    }
+
+    const auto height = [&](Id id) {
+        const auto &sector = m_document.sectors()[id];
+        return floor ? sector.floorz : sector.ceilingz;
+    };
+
+    // A landing can border every step. Its center may be partway up the
+    // staircase, even though its outer edge is the far left of the selection.
+    const auto spatialOrder = [&] {
+        std::vector<std::tuple<double, double, Id>> centers;
+        QRectF bounds;
+        for (auto id : m_sectorSelectionOrder) {
+            QPolygonF polygon;
+            for (auto vertex : m_document.sectors()[id].vertices) {
+                polygon.append(m_document.vertices()[vertex].position);
+            }
+            const auto room = polygon.boundingRect();
+            bounds = bounds.united(room);
+            centers.emplace_back(room.center().x(), room.center().y(), id);
+        }
+
+        // Prefer an order that spans both gradients, so applying one does
+        // not move the other gradient's landing. Break ties by footprint.
+        std::vector<Id> best;
+        int bestScore = 0;
+        const bool vertical = bounds.height() > bounds.width();
+        for (bool byY : {vertical, !vertical}) {
+            std::sort(centers.begin(), centers.end(), [byY](const auto &a, const auto &b) {
+                const auto &[ax, ay, ai] = a;
+                const auto &[bx, by, bi] = b;
+                return byY ? std::tie(ay, ax, ai) < std::tie(by, bx, bi) : a < b;
+            });
+            const auto &[x0, y0, first] = centers.front();
+            const auto &[x1, y1, last] = centers.back();
+            if ((byY ? y0 == y1 : x0 == x1) || height(first) == height(last)) { continue; }
+            const auto &a = m_document.sectors()[first];
+            const auto &b = m_document.sectors()[last];
+            const int score = (a.floorz != b.floorz) + (a.ceilingz != b.ceilingz);
+            if (score <= bestScore) { continue; }
+            bestScore = score;
+            best.clear();
+            for (const auto &center : centers) { best.push_back(std::get<2>(center)); }
+        }
+        return best;
+    };
+
+    // Prefer wall connectivity for a single chain, including bends.
+    std::optional<Id> start;
+    for (auto &[id, adjacent] : neighbors) {
+        for (const auto w : m_document.sectors()[id].walls) {
+            const auto &wall = m_document.walls()[w];
+            if (!wall.isTwoSided()) { continue; }
+            const auto other = wall.forwardSector == id ? *wall.reverseSector : *wall.forwardSector;
+            if (neighbors.count(other)) { adjacent.insert(other); }
+        }
+        if (adjacent.empty() || adjacent.size() > 2) { return spatialOrder(); }
+        if (adjacent.size() == 1) { start = id; }
+    }
+    if (!start) { return spatialOrder(); }
+
+    // Walking from either endpoint gives the same heights, even on a bend.
+    std::vector<Id> chain{*start};
+    while (chain.size() < neighbors.size()) {
+        auto &adjacent = neighbors.at(chain.back());
+        if (chain.size() > 1) { adjacent.erase(chain[chain.size() - 2]); }
+        if (adjacent.empty()) { return spatialOrder(); }
+        chain.push_back(*adjacent.begin());
+    }
+    if (height(chain.front()) == height(chain.back())) { return spatialOrder(); }
+    return chain;
+}
+
+bool MapEditor::canCreateHeightGradient() const
+{
+    return m_mode == Mode::Sectors && !m_floatingPaste && m_sectorSelectionOrder.size() >= 3;
+}
+
+void MapEditor::createHeightGradient(bool floor)
+{
+    Edit edit(this, floor ? "Create floor gradient" : "Create ceiling gradient");
+    const auto chain = gradientChain(floor);
+    if (chain.empty()) {
+        reportStatus(floor ? "Choose endpoints with different floor heights."
+                           : "Choose endpoints with different ceiling heights.");
+        return;
+    }
+    const auto height = floor ? &MapDocument::Sector::floorz : &MapDocument::Sector::ceilingz;
+    const auto &sectors = m_document.sectors();
+    const double first = sectors[chain.front()].*height;
+    const double last = sectors[chain.back()].*height;
+    const auto intervals = chain.size() - 1;
+    const auto target = [&](std::size_t i) {
+        // Round each absolute Build Z once, without accumulating step errors.
+        return std::round((first * (intervals - i) + last * i) / intervals);
+    };
+
+    // Stage the entire staircase so a conflicting linked plane cannot leave a partial edit.
+    auto candidate = m_document;
+    for (std::size_t i = 1; i < intervals; ++i) {
+        const auto id = chain[i];
+        if (candidate.sectors()[id].*height == target(i)) { continue; }
+        if (floor) {
+            candidate.setSectorFloorZ(id, target(i));
+        } else {
+            candidate.setSectorCeilingZ(id, target(i));
+        }
+    }
+    for (std::size_t i = 0; i <= intervals; ++i) {
+        const auto id = chain[i];
+        auto expected = sectors[id];
+        if (i > 0 && i < intervals) { expected.*height = target(i); }
+        if (!(candidate.sectors()[id] == expected)) {
+            reportStatus("Cannot create this gradient because linked TROR planes would change another selected surface.");
+            return;
+        }
+        if (sectors[id].*height != expected.*height
+            && PlayerClearance::Gap(candidate, expected).range(candidate, expected).first < 0) {
+            reportStatus(QString("Gradient would put the floor above the ceiling in sector %1.").arg(id));
+            return;
+        }
+    }
+
+    // No geometry changed. Keep the selection for a second gradient on the opposite surface.
+    m_document = std::move(candidate);
+    if (m_sectorFill == SectorFill::Clearance) { updateSectorTextures(); }
+    updateProperties();
+    reportStatus(QString("%1 gradient · Sector %2 (Z %3) to %4 (Z %5) · %6 per step")
+        .arg(floor ? "Floor" : "Ceiling").arg(chain.front()).arg(first).arg(chain.back()).arg(last)
+        .arg(DukeScale::describe(std::abs(last - first) / intervals / DukeScale::zPerUnit)));
 }
 
 bool MapEditor::canJoinSelectedSectors() const

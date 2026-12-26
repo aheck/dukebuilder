@@ -198,6 +198,10 @@ public:
     /** Enter Sprites mode and repeatedly place starts of the given type until Escape. */
     void placeStartingPoints(StartType type);
     std::function<void(std::optional<StartType>)> startPlacementChanged;
+    /** Return whether at least three sectors are selected for a height gradient. */
+    bool canCreateHeightGradient() const;
+    /** Space intermediate floor or ceiling heights evenly between the two end sectors. */
+    void createHeightGradient(bool floor);
     bool canJoinSelectedSectors() const;
     void joinSelectedSectors();
     std::function<void(bool)> joinAvailabilityChanged;
@@ -399,6 +403,7 @@ private:
     void rebuildScene();
     void updateScreenSizedItems();
     void updateSectorTextures();
+    std::vector<MapDocument::SectorId> gradientChain(bool floor) const;
     void updateProperties() const;
     void reportStatus(const QString &message) const;
     bool wallEditable(MapDocument::WallId id) const;

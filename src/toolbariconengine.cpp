@@ -75,6 +75,17 @@ void ToolbarIconEngine::paint(QPainter *painter, const QRect &rect, QIcon::Mode 
         painter->drawRect(QRectF(7, 3, 9, 6));
         painter->drawRect(QRectF(7, 13, 10, 8));
         painter->drawLine(QPointF(10, 17), QPointF(14, 17));
+    } else if (m_symbol == ToolbarSymbol::FloorGradient || m_symbol == ToolbarSymbol::CeilingGradient) {
+        // The filled side of the stair profile distinguishes floor from ceiling.
+        if (m_symbol == ToolbarSymbol::CeilingGradient) {
+            painter->translate(0, 24);
+            painter->scale(1, -1);
+        }
+        painter->setBrush(accent);
+        painter->drawPolygon(QPolygonF{{2, 21}, {2, 16}, {9, 16}, {9, 11},
+                                       {15, 11}, {15, 6}, {22, 6}, {22, 21}});
+        painter->drawLine(QPointF(3, 10), QPointF(14, 2));
+        painter->drawPolyline(QPolygonF{{9, 2}, {14, 2}, {13, 7}});
     } else if (m_symbol == ToolbarSymbol::Move) {
         painter->drawLine(QPointF(3, 12), QPointF(21, 12));
         painter->drawLine(QPointF(12, 3), QPointF(12, 21));
