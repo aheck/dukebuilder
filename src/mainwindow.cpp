@@ -1,3 +1,4 @@
+#include "playerclearance.h"
 #include "prefablibrary.h"
 #include "mainwindow.h"
 #include "propertiespanel.h"
@@ -160,7 +161,8 @@ MainWindow::MainWindow(QWidget *parent)
     const auto addSectorFillAction = [&](const QString &label, const QString &tooltip,
                                          MapEditor::SectorFill fill) {
         const auto symbol = fill == MapEditor::SectorFill::Floor ? ToolbarSymbol::Floor
-            : fill == MapEditor::SectorFill::Ceiling ? ToolbarSymbol::Ceiling : ToolbarSymbol::Plain;
+            : fill == MapEditor::SectorFill::Ceiling ? ToolbarSymbol::Ceiling
+            : fill == MapEditor::SectorFill::Clearance ? ToolbarSymbol::Clearance : ToolbarSymbol::Plain;
         auto *action = editorToolBar->addAction(toolbarIcon(symbol), label);
         action->setCheckable(true);
         action->setToolTip(tooltip);
@@ -171,6 +173,8 @@ MainWindow::MainWindow(QWidget *parent)
     addSectorFillAction("Plain fill", "Disable sector textures", MapEditor::SectorFill::Plain);
     addSectorFillAction("Floor textures", "Fill sectors with their floor textures", MapEditor::SectorFill::Floor);
     addSectorFillAction("Ceiling textures", "Fill sectors with their ceiling textures", MapEditor::SectorFill::Ceiling);
+
+    addSectorFillAction("Player Clearance", PlayerClearance::legend(), MapEditor::SectorFill::Clearance);
 
     auto *fileMenu = menuBar()->addMenu("&File");
 
@@ -631,16 +635,26 @@ MainWindow::MainWindow(QWidget *parent)
     view3D->surfaceStatusChanged = [surfaceStatusLabel](const QString &text) {
         surfaceStatusLabel->setText(text);
     };
+    auto *clearanceLabel = new QLabel(this);
+    clearanceLabel->setObjectName("clearanceStatusLabel");
+    clearanceLabel->setToolTip(PlayerClearance::legend());
+    clearanceLabel->setTextFormat(Qt::RichText);
+    view3D->clearanceChanged = [clearanceLabel](const QString &text) {
+        clearanceLabel->setText(text);
+    };
     statusBar()->addPermanentWidget(help3DLabel, 1);
+    statusBar()->addPermanentWidget(clearanceLabel);
     statusBar()->addPermanentWidget(surfaceStatusLabel);
     help3DLabel->hide();
     surfaceStatusLabel->hide();
+    clearanceLabel->hide();
     // Retain the normal single-row height when the 2D combo boxes are hidden.
     statusBar()->setMinimumHeight(statusBar()->sizeHint().height());
     connect(views, &QStackedWidget::currentChanged, help3DLabel, [=](int) {
         const bool in3D = views->currentWidget() == view3D;
         help3DLabel->setVisible(in3D);
         surfaceStatusLabel->setVisible(in3D);
+        clearanceLabel->setVisible(in3D);
         gridSizeCombo->setVisible(!in3D);
         zoomCombo->setVisible(!in3D);
         modeLabel->setVisible(!in3D);

@@ -1,3 +1,4 @@
+#include "playerclearance.h"
 #include "propertiespanel.h"
 #include "angledial.h"
 #include "propertyvaluedelegate.h"
@@ -380,6 +381,25 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         m_sectorTexturePreviews->show();
         addProperty("Floor Z", number(sector.floorz), MapEditor::Property::FloorZ);
         addProperty("Ceiling Z", number(sector.ceilingz), MapEditor::Property::CeilingZ);
+        // A sloped room can span several bands. Report the most restrictive point.
+        const auto &map = m_editor->document();
+        const auto [low, high] = PlayerClearance::Gap(map, sector).range(map, sector);
+        const auto fit = PlayerClearance::classify(low);
+        const QString height = qFuzzyCompare(low, high) ? number(low) : number(low) + "–" + number(high);
+        auto *heightRow = new QTreeWidgetItem(m_propertiesControl, {"Height", height + " units"});
+        auto *clearanceRow = new QTreeWidgetItem(m_propertiesControl,
+            {"Clearance", PlayerClearance::label(fit) + (fit == PlayerClearance::classify(high) ? "" : " (min)")});
+        QPixmap swatch(12, 12);
+        swatch.fill(PlayerClearance::color(fit));
+        clearanceRow->setIcon(1, QIcon(swatch));
+        for (auto *row : {heightRow, clearanceRow}) {
+            row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            const auto tip = PlayerClearance::legend() + "\nMinimum gap: " + number(low)
+                + " units. Standing margin: " + number(low - PlayerClearance::standing)
+                + " units. Crouching margin: " + number(low - PlayerClearance::crouching) + " units.";
+            row->setToolTip(0, tip);
+            row->setToolTip(1, tip);
+        }
         addTextureProperty("Floor texture", sector.floorTexture,
                            MapEditor::Property::FloorTexture);
         addTextureProperty("Ceiling texture", sector.ceilingTexture,

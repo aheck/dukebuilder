@@ -9,9 +9,9 @@
 void PlayerStartMarker::clear()
 {
     frames = {};
-    if (blitter.isCreated()) {
-        blitter.destroy();
-    }
+    // Qt drops its internal vertex array on destroy. Recreate the whole
+    // blitter on the next 3D session instead of reusing the destroyed one.
+    blitter.reset();
 }
 
 void PlayerStartMarker::load(DukeGrpFile *archive)
@@ -59,7 +59,7 @@ void PlayerStartMarker::load(DukeGrpFile *archive)
         }
     }
     if (frames.front().texture) {
-        blitter.create();
+        blitter.emplace().create();
     }
 }
 
@@ -76,7 +76,7 @@ void PlayerStartMarker::updateFloor(const MapDocument &document)
 
 void PlayerStartMarker::draw(const DukeCamera &camera, const float *viewProjection)
 {
-    if (!floorZ || !blitter.isCreated()) {
+    if (!floorZ || !blitter || !blitter->isCreated()) {
         return;
     }
     const float x = player.position.x() / 1024.0;
@@ -118,10 +118,10 @@ void PlayerStartMarker::draw(const DukeCamera &camera, const float *viewProjecti
     gl->glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl->glActiveTexture(GL_TEXTURE0);
     gl->glBindSampler(0, 0);
-    blitter.bind();
-    blitter.blit(frame.texture->textureId(), QMatrix4x4(viewProjection).transposed() * model,
+    blitter->bind();
+    blitter->blit(frame.texture->textureId(), QMatrix4x4(viewProjection).transposed() * model,
                  QOpenGLTextureBlitter::OriginTopLeft);
-    blitter.release();
+    blitter->release();
     gl->glDepthMask(GL_TRUE);
     gl->glDisable(GL_BLEND);
     gl->glDisable(GL_DEPTH_TEST);

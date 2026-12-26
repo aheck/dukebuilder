@@ -1,3 +1,4 @@
+#include "playerclearance.h"
 #include <QScopeGuard>
 #include "mapview3d.h"
 #include <QtMath>
@@ -298,7 +299,18 @@ void MapView3D::updateSurfaceStatus()
     };
     DukeSurfaceHit hovered{}, selected{};
     QString text = "Shade: —";
+    QString clearance;
     if (duke_renderer_get_hovered_surface(m_renderer, &hovered)) {
+        // Only a live hit carries a real XY point. Selection may refer to a different slope.
+        if ((hovered.kind == DUKE_SURFACE_FLOOR || hovered.kind == DUKE_SURFACE_CEILING)
+            && hovered.sector_index >= 0 && std::size_t(hovered.sector_index) < m_snapshot.sectors().size()) {
+            const PlayerClearance::Gap gap(m_snapshot, m_snapshot.sectors()[hovered.sector_index]);
+            const double height = gap.at({hovered.position[0] * 1024.0, hovered.position[2] * 1024.0});
+            const auto fit = PlayerClearance::classify(height);
+            clearance = QString("Sector %1 · %2 units · <span style='color:%3'>●</span> %4")
+                            .arg(hovered.sector_index).arg(height, 0, 'g', 5)
+                            .arg(PlayerClearance::color(fit).name(), PlayerClearance::label(fit));
+        }
         const auto description = describe(hovered);
         if (!description.isEmpty()) text = description;
     }
@@ -324,6 +336,10 @@ void MapView3D::updateSurfaceStatus()
         const auto bunch = details.kind == DUKE_SURFACE_FLOOR ? sector.floorBunch
             : details.kind == DUKE_SURFACE_CEILING ? sector.ceilingBunch : std::nullopt;
         if (bunch) { text += QString(" · TROR %1").arg(*bunch); }
+    }
+    if (clearance != m_clearance) {
+        m_clearance = clearance;
+        if (clearanceChanged) { clearanceChanged(clearance); }
     }
     if (text != m_surfaceStatus) {
         m_surfaceStatus = text;

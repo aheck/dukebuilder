@@ -30,7 +30,7 @@ private:
         int yOffset = 0;
     };
     std::array<Frame, 5> frames;
-    QOpenGLTextureBlitter blitter;
+    std::optional<QOpenGLTextureBlitter> blitter;
     MapDocument::PlayerStart player;
     std::optional<double> floorZ;
 };

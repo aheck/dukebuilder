@@ -1,0 +1,11 @@
+<RCC>
+  <qresource prefix="/prefabs">
+    <file>auto-door.dukeprefab</file>
+    <file>elbow.dukeprefab</file>
+    <file>hub.dukeprefab</file>
+    <file>pool.dukeprefab</file>
+    <file>stairs.dukeprefab</file>
+    <file>switch-door.dukeprefab</file>
+    <file>teleport.dukeprefab</file>
+  </qresource>
+</RCC>

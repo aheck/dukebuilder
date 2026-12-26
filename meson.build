@@ -286,7 +286,7 @@ app_sources = [
     'src/mapsave.h',
     'src/mapload.cpp',
     'src/mapeditor.cpp', 'src/effectchannels.cpp',
-    'src/mapeditor.h',
+    'src/mapeditor.h', 'src/playerclearance.h',
     'src/settingsdialog.cpp',
     'src/settingsdialog.h',
     'src/texturebrowserwidget.cpp',

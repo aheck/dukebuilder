@@ -1,3 +1,4 @@
+#include "playerclearance.h"
 #include "mapeditor.h"
 #include <QInputDialog>
 #include <QComboBox>
@@ -411,6 +412,12 @@ public:
     QRectF boundingRect() const override
     {
         return m_bounds;
+    }
+
+    void setClearance(const PlayerClearance::Gap &gap)
+    {
+        m_texture = gap.brush();
+        update();
     }
 
     void setTexture(const QImage &image)
@@ -1372,6 +1379,9 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         }
         if (changedAdditional) {
             m_document.setSector(sectorId, updatedSector);
+            if (m_sectorFill == SectorFill::Clearance) {
+                updateSectorTextures();
+            }
             updateProperties();
             return;
         }
@@ -1406,7 +1416,8 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         default:
             return;
         }
-        if (property == Property::FloorTexture || property == Property::CeilingTexture) {
+        if (property == Property::FloorTexture || property == Property::CeilingTexture
+            || m_sectorFill == SectorFill::Clearance) {
             updateSectorTextures();
         }
         updateProperties();
@@ -5392,6 +5403,10 @@ void MapEditor::updateSectorTextures()
         }
         const auto sectorId = static_cast<std::size_t>(item->data(sectorIdRole).toULongLong());
         QImage image;
+        if (m_sectorFill == SectorFill::Clearance && sectorId < m_document.sectors().size()) {
+            sectorItem->setClearance({m_document, m_document.sectors()[sectorId]});
+            continue;
+        }
         if (m_sectorFill != SectorFill::Plain && m_textureResolver && sectorId < m_document.sectors().size()) {
             const auto &sector = m_document.sectors()[sectorId];
             const int tile = m_sectorFill == SectorFill::Floor ? sector.floorTexture : sector.ceilingTexture;

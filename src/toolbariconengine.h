@@ -13,6 +13,7 @@ enum class ToolbarSymbol {
     Save,
     Grid,
     Plain,
+    Clearance,
     Floor,
     Ceiling,
     Move,

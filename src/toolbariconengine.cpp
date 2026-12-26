@@ -1,3 +1,4 @@
+#include "playerclearance.h"
 #include "toolbariconengine.h"
 #include <QApplication>
 #include <QPainter>
@@ -109,6 +110,15 @@ void ToolbarIconEngine::paint(QPainter *painter, const QRect &rect, QIcon::Mode 
         for (int coordinate : {4, 12, 20}) {
             painter->drawLine(QPointF(coordinate, 4), QPointF(coordinate, 20));
             painter->drawLine(QPointF(4, coordinate), QPointF(20, coordinate));
+        }
+    } else if (m_symbol == ToolbarSymbol::Clearance) {
+        painter->setPen(Qt::NoPen);
+        int y = 3;
+        for (auto fit : {PlayerClearance::Fit::Standing, PlayerClearance::Fit::Crouching,
+                         PlayerClearance::Fit::TooLow}) {
+            painter->setBrush(PlayerClearance::color(fit));
+            painter->drawRoundedRect(QRectF(3, y, 18, 5), 1, 1);
+            y += 7;
         }
     } else if (m_symbol == ToolbarSymbol::Plain) {
         painter->setBrush(accent);

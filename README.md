@@ -129,7 +129,17 @@ closed with three or more walls.
 The Editor toolbar's **Floor textures** and **Ceiling textures** buttons tile
 the corresponding images inside sectors. **Plain fill** restores the original
 untextured appearance (the default). Missing textures use the plain fill.
-These are 2D previews; selection and hover highlighting remain visible.
+Selection and hover highlighting remain visible in all fill modes.
+
+**Player Clearance** colors the local floor-to-ceiling gap for a normal Duke
+on level ground. Green means standing (44 units or more), yellow means crouching
+(22 to under 44), and red means too low (under 22). On slopes the colors follow
+the changing gap. Select a sector to see its height range and tightest clearance
+in Properties. In 3D, point at a floor or ceiling for the gap at that point.
+
+These estimates use stock EDuke32 eye heights plus 4 units of overhead clearance.
+They measure each sector separately. Steps, open TROR connections, blocking
+sprites and moving geometry can change whether Duke can get through.
 
 The Texture Browser has a category sidebar, including **All**, **Used in this
 map**, and **Others** for unmapped tiles. Search accepts tile numbers, original

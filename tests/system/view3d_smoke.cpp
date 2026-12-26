@@ -823,6 +823,9 @@ int main(int argc, char **argv)
                 "Returning to 2D and back clears multi-selection");
     }
     wheel(0.9,60,Qt::ControlModifier);
+    const auto *clearance = window.findChild<QLabel *>("clearanceStatusLabel");
+    require(clearance && clearance->isVisible() && clearance->text().contains("128 units")
+            && clearance->text().contains("Standing"), "Floor hover reports standing clearance");
     require(editor->document() == original, "Partial shade notch does not change geometry");
     const auto *helpStatus = window.findChild<QLabel *>("help3DStatusLabel");
     const auto *surfaceStatus = window.findChild<QLabel *>("surfaceStatusLabel");
@@ -848,6 +851,7 @@ int main(int argc, char **argv)
     require(editor->document().sectors()[0].floorshade == 1
             && editor->document().sectors()[0].ceilingshade == original.sectors()[0].ceilingshade,
             "Selected floor shade takes precedence over hovered ceiling");
+    require(clearance->text().contains("128 units"), "Ceiling hover reports clearance with a selected floor");
     require(surfaceStatus->text() == "Selected Floor shade: 1",
             "Status shows shade only once, preferring the selected edit target");
     wheel(0.1,120*256,Qt::ControlModifier);
@@ -882,8 +886,10 @@ int main(int argc, char **argv)
             "3D history never stores preview player position");
     wheel(0.9,60);
     require(editor->document().sectors()[0].floorz == 0, "partial wheel notch accumulates");
+    require(clearance->text().contains("132 units"), "Clearance follows ceiling height edits");
     wheel(0.9,60);
     require(editor->document().sectors()[0].floorz == -1024, "wheel raises floor");
+    require(clearance->text().contains("128 units"), "Clearance follows floor height edits");
     wheel(0.9,12000);
     require(editor->document().sectors()[0].floorz == -1024, "reject floor above ceiling");
     QTest::keyClick(view, Qt::Key_H);

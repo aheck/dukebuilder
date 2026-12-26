@@ -1,5 +1,7 @@
 #include "gui_test_logging.h"
 #include "propertiespanel.h"
+#include "playerclearance.h"
+#include <QPainter>
 #include "texturebrowserwindow.h"
 
 #include <QApplication>
@@ -77,6 +79,7 @@ class PropertiesPanelTest : public QObject {
 private slots:
     void initTestCase();
     void testSectorProperties();
+    void testPlayerClearance();
     void testWallProperties();
     void testSpriteProperties();
     void testTrorLayers();
@@ -91,6 +94,49 @@ void PropertiesPanelTest::initTestCase()
 
     QCoreApplication::setOrganizationName("DukeBuilderTests");
     QCoreApplication::setApplicationName("PropertiesPanel");
+}
+
+void PropertiesPanelTest::testPlayerClearance()
+{
+    using namespace PlayerClearance;
+    QCOMPARE(classify(44), Fit::Standing);
+    QCOMPARE(classify(44 - 1.0 / 256), Fit::Crouching);
+    QCOMPARE(classify(22), Fit::Crouching);
+    QCOMPARE(classify(22 - 1.0 / 256), Fit::TooLow);
+
+    PanelFixture fixture;
+    auto &editor = fixture.editor;
+    editor.setSectorFill(MapEditor::SectorFill::Clearance);
+    editor.setMode(MapEditor::Mode::Sectors);
+    fixture.click({512, 512});
+    QCOMPARE(fixture.row("Height")->text(1), "64 units");
+    QCOMPARE(fixture.row("Clearance")->text(1), "Standing");
+    QVERIFY(!(fixture.row("Height")->flags() & Qt::ItemIsEditable));
+    QVERIFY(!(fixture.row("Clearance")->flags() & Qt::ItemIsEditable));
+    editor.setSelectedProperty(MapEditor::Property::CeilingZ, -32 * 256);
+    QCOMPARE(fixture.row("Clearance")->text(1), "Crouching");
+
+    // Opposing slopes produce a 16–48 unit gap across the room.
+    auto sector = fixture.map.sectors()[0];
+    sector.ceilingz = -16 * 256;
+    sector.floorstat = sector.ceilingstat = 2;
+    sector.floorheinum = 1024;
+    sector.ceilingheinum = -1024;
+    fixture.map.setSector(0, sector);
+    editor.recoverDocument(fixture.map, {});
+    editor.setMode(MapEditor::Mode::Sectors);
+    editor.centerOn(512, 512);
+    fixture.click({512, 512});
+    QCOMPARE(fixture.row("Height")->text(1), "16–48 units");
+    QCOMPARE(fixture.row("Clearance")->text(1), "Too low (min)");
+    editor.setMode(MapEditor::Mode::Lines);
+    QImage image(1024, 1024, QImage::Format_RGB32);
+    QPainter painter(&image);
+    editor.scene()->render(&painter, QRectF(0, 0, 1024, 1024), QRectF(0, 0, 1024, 1024));
+    painter.end();
+    QCOMPARE(image.pixelColor(701, 99), color(Fit::TooLow));
+    QCOMPARE(image.pixelColor(701, 501), color(Fit::Crouching));
+    QCOMPARE(image.pixelColor(701, 955), color(Fit::Standing));
 }
 
 void PropertiesPanelTest::testSectorProperties()

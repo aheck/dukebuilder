@@ -52,6 +52,7 @@ public:
     std::function<void(const MapDocument &, const QString &)> surfacesChanged;
     std::function<void(const QString &)> statusMessage;
     std::function<void(const QString &)> surfaceStatusChanged;
+    std::function<void(const QString &)> clearanceChanged;
 protected:
     void initializeGL() override;
     void paintGL() override;
@@ -104,6 +105,7 @@ private:
     bool commitSurfaceEdit(MapDocument candidate, const QString &label);
     void updateSurfaceStatus();
     QString m_surfaceStatus;
+    QString m_clearance;
     QTimer m_timer;
     QElapsedTimer m_clock;
     QSet<int> m_keys;

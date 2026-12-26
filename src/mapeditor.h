@@ -79,7 +79,7 @@ public:
     DrawTool drawTool() const { return m_drawTool; }
     void setShapeSides(int sides);
 
-    enum class SectorFill { Plain, Floor, Ceiling };
+    enum class SectorFill { Plain, Floor, Ceiling, Clearance };
     void setSectorFill(SectorFill fill);
     [[nodiscard]] SectorFill sectorFill() const { return m_sectorFill; }
 
