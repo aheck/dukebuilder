@@ -10,6 +10,7 @@ namespace PlayerClearance {
 // Stock EDuke32, premap.cpp and P_ProcessInput. Standing eyes are 40 units
 // above the floor. Ground smoothing halves the displacement each tick before
 // crouch adds 11, so the settled eye drops 22 units. clipmove needs 4 above it.
+constexpr double maxStep = 20;
 constexpr double standing = 40 + 4;
 constexpr double crouching = standing - 2 * 11;
 
@@ -46,6 +47,25 @@ inline QString legend()
                    "Yellow — Crouching: %2 to under %1 units\nRed — Too low: under %2 units\n"
                    "Local floor-to-ceiling gap only. Steps, sprites and game effects can change passage.")
         .arg(standing).arg(crouching);
+}
+
+/** Sample either Build Z plane at the cursor, including the first-wall slope. */
+inline qreal surfaceZ(const MapDocument &document, MapDocument::SectorId id, const QPointF &position, bool floor = true)
+{
+    const auto &sector = document.sectors()[id];
+    qreal z = floor ? sector.floorz : sector.ceilingz;
+    if (((floor ? sector.floorstat : sector.ceilingstat) & 2) == 0 || sector.vertices.empty()) {
+        return z;
+    }
+    const QPointF a = document.vertices()[sector.vertices[0]].position;
+    const QPointF b = document.vertices()[sector.vertices[sector.nextWallIndex(0)]].position;
+    const QPointF delta = b - a;
+    const qreal length = std::hypot(delta.x(), delta.y());
+    if (length > 0.0) {
+        z += (floor ? sector.floorheinum : sector.ceilingheinum)
+             * (delta.x() * (position.y() - a.y()) - delta.y() * (position.x() - a.x())) / (length * 256.0);
+    }
+    return z;
 }
 
 /** Floor-to-ceiling gap as a linear function of map position, in game units. */

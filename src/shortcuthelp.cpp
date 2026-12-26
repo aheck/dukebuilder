@@ -25,6 +25,7 @@ QString content(bool threeD)
         + "</h1><p>Shortcuts apply when the map viewport has focus. This window can stay open while you edit.</p>";
     if (threeD) {
         html += section("Navigation", {
+            {"U", "Toggle the wall ruler. Each Duke is 48 units tall, with ticks every half Duke."},
             {"G", "Toggle gravity. Walk at player eye height, climb steps up to 20 units and fall from ledges."},
             {"W / S", "Move forward/backward. Free flight follows pitch, walking stays level."},
             {"A / D", "Strafe left/right. A aligns textures instead when a multi-selection includes walls."}, {"Shift", "Move faster."},

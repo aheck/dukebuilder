@@ -1,4 +1,5 @@
 #include "playerclearance.h"
+#include "dukescale.h"
 #include <QScopeGuard>
 #include "mapview3d.h"
 #include <QtMath>
@@ -19,6 +20,7 @@
 #include <QOpenGLFunctions>
 #include <QSettings>
 #include <QPainter>
+#include <QMatrix4x4>
 #include <QWheelEvent>
 #include <QResizeEvent>
 #include <algorithm>
@@ -275,7 +277,107 @@ void MapView3D::paintGL()
         context()->functions()->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
         m_playerMarker.draw(m_camera, matrix);
     }
+    m_wallMeasurement.clear();
+    if (m_dukeRuler) { drawDukeRuler(matrix); }
     updateSurfaceStatus();
+}
+
+void MapView3D::setDukeRulerVisible(bool visible)
+{
+    m_dukeRuler = visible;
+    update();
+}
+
+void MapView3D::drawDukeRuler(const float *matrix)
+{
+    DukeSurfaceHit hit{};
+    if (!duke_renderer_get_hovered_surface(m_renderer, &hit) || hit.kind != DUKE_SURFACE_WALL) { return; }
+    const auto target = selectionFromHit(hit);
+    if (!target) { return; }
+
+    // Match libduke's upper, lower and masked wall spans at this exact XY.
+    const QPointF point(hit.position[0] * 1024.0, hit.position[2] * 1024.0);
+    const auto plane = [&](MapDocument::SectorId id, bool floor) {
+        return PlayerClearance::surfaceZ(m_snapshot, id, point, floor);
+    };
+    double bottom = plane(hit.sector_index, true);
+    double top = plane(hit.sector_index, false);
+    if (bottom <= top) { return; }
+    const auto &wall = m_snapshot.walls()[target->id];
+    const auto neighbor = target->reversed ? wall.forwardSector : wall.reverseSector;
+    if (neighbor) {
+        const double lower = std::clamp(plane(*neighbor, true), top, bottom);
+        const double upper = std::clamp(plane(*neighbor, false), top, bottom);
+        const double z = -hit.position[1] * 16384.0;
+        if (z >= lower) {
+            top = lower;
+        } else if (z <= upper) {
+            bottom = upper;
+        } else {
+            top = upper;
+            bottom = lower;
+        }
+    }
+    const double span = (bottom - top) / DukeScale::zPerUnit;
+    if (span <= 0) { return; }
+    m_wallMeasurement = "Wall · " + DukeScale::describe(span);
+
+    // Clip the projected segment before dividing by W. The floor or ceiling
+    // can be behind the camera when standing close and looking steeply up/down.
+    const auto projection = QMatrix4x4(matrix).transposed();
+    const auto project = [&](double z) {
+        return projection * QVector4D(hit.position[0], -z / 16384.0, hit.position[2], 1);
+    };
+    const auto base = project(bottom);
+    const auto end = project(top);
+    double lo = 0, hi = 1;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (int sign : {-1, 1}) {
+            const double a = base.w() + sign * base[axis];
+            const double b = end.w() + sign * end[axis];
+            if (a < 0 && b < 0) { return; }
+            if (a < 0) { lo = std::max(lo, a / (a - b)); }
+            if (b < 0) { hi = std::min(hi, a / (a - b)); }
+        }
+    }
+    if (hi <= lo) { return; }
+    const auto screen = [&](double t) {
+        const auto p = (base * (1 - t) + end * t).toVector3DAffine();
+        return QPointF((1 + p.x()) * width() / 2, (1 - p.y()) * height() / 2);
+    };
+
+    context()->functions()->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const auto stroke = [&](QPointF a, QPointF b) {
+        painter.setPen(QPen(QColor(0, 0, 0, 200), 4));
+        painter.drawLine(a, b);
+        painter.setPen(QPen(QColor("#ffdd75"), 2));
+        painter.drawLine(a, b);
+    };
+    const QLineF ruler(screen(lo), screen(hi));
+    stroke(ruler.p1(), ruler.p2());
+    const int lineHeight = painter.fontMetrics().height() + 4;
+    // Thin ticks on distant or exceptionally tall walls without shifting zero.
+    double interval = DukeScale::units / 2;
+    while ((hi - lo) * span / interval > ruler.length() / 9 + 1) { interval *= 2; }
+    QPointF previous(-1000, -1000);
+    for (double h = std::ceil(lo * span / interval) * interval; h <= hi * span; h += interval) {
+        const auto p = screen(h / span);
+        const bool major = std::fmod(h, DukeScale::units) == 0;
+        const QPointF tick(major ? 10 : 5, 0);
+        stroke(p - tick, p + tick);
+        if (p.y() < lineHeight / 2 || p.y() > height() - lineHeight / 2
+            || QLineF(previous, p).length() < lineHeight + 2) { continue; }
+        const auto text = DukeScale::count(h) + "d";
+        const int w = painter.fontMetrics().horizontalAdvance(text) + 10;
+        const QRectF box(p.x() + 14 + w < width() ? p.x() + 14 : p.x() - 14 - w,
+                         p.y() - lineHeight / 2, w, lineHeight);
+        painter.fillRect(box, QColor(0, 0, 0, 190));
+        painter.setPen(Qt::white);
+        painter.drawText(box, Qt::AlignCenter, text);
+        previous = p;
+    }
 }
 
 void MapView3D::updateSurfaceStatus()
@@ -300,7 +402,7 @@ void MapView3D::updateSurfaceStatus()
     };
     DukeSurfaceHit hovered{}, selected{};
     QString text = "Shade: —";
-    QString clearance;
+    QString clearance = m_wallMeasurement;
     if (duke_renderer_get_hovered_surface(m_renderer, &hovered)) {
         // Only a live hit carries a real XY point. Selection may refer to a different slope.
         if ((hovered.kind == DUKE_SURFACE_FLOOR || hovered.kind == DUKE_SURFACE_CEILING)
@@ -308,8 +410,8 @@ void MapView3D::updateSurfaceStatus()
             const PlayerClearance::Gap gap(m_snapshot, m_snapshot.sectors()[hovered.sector_index]);
             const double height = gap.at({hovered.position[0] * 1024.0, hovered.position[2] * 1024.0});
             const auto fit = PlayerClearance::classify(height);
-            clearance = QString("Sector %1 · %2 units · <span style='color:%3'>●</span> %4")
-                            .arg(hovered.sector_index).arg(height, 0, 'g', 5)
+            clearance = QString("Sector %1 · %2 · <span style='color:%3'>●</span> %4")
+                            .arg(hovered.sector_index).arg(DukeScale::describe(height).toHtmlEscaped())
                             .arg(PlayerClearance::color(fit).name(), PlayerClearance::label(fit));
         }
         const auto description = describe(hovered);
@@ -567,8 +669,9 @@ void MapView3D::wheelEvent(QWheelEvent *event)
         if (!applySnapshot(std::move(candidate))) { return; }
         if (spriteChanged) { spriteChanged(hit.sprite_index, sprite); }
         if (statusMessage) {
-            statusMessage(QString("Sprite %1 %2: %3").arg(hit.sprite_index)
-                          .arg(slopeEdit ? "slope" : "Z").arg(slopeEdit ? sprite.slope() : sprite.z));
+            statusMessage(slopeEdit ? QString("Sprite %1 slope: %2").arg(hit.sprite_index).arg(sprite.slope())
+                : QString("Sprite %1 Z: %2 · %3").arg(hit.sprite_index).arg(sprite.z)
+                    .arg(DukeScale::describe(sprite.z / DukeScale::zPerUnit)));
         }
         update();
         return;
@@ -604,8 +707,10 @@ void MapView3D::wheelEvent(QWheelEvent *event)
     if (!applySnapshot(std::move(candidate))) { return; }
     if (surfaceHeightChanged) { surfaceHeightChanged(hit.sector_index, floor, height); }
     if (statusMessage) {
-        statusMessage(QString("Sector %1 %2 Z: %3").arg(hit.sector_index)
-                      .arg(floor ? "floor" : "ceiling").arg(height));
+        const auto &room = m_snapshot.sectors()[hit.sector_index];
+        const auto [low, high] = PlayerClearance::Gap(m_snapshot, room).range(m_snapshot, room);
+        statusMessage(QString("Sector %1 %2 Z: %3 · Height %4").arg(hit.sector_index)
+                      .arg(floor ? "floor" : "ceiling").arg(height).arg(DukeScale::describe(low, high)));
     }
     update();
 }
@@ -652,7 +757,11 @@ void MapView3D::editSelectedHeights(int steps, bool fine, bool slopeEdit)
             candidate.setSector(target.id, sector);
         }
     }
-    commitSurfaceEdit(std::move(candidate), slopeEdit ? "Change selected slopes" : "Change selected heights");
+    if (commitSurfaceEdit(std::move(candidate), slopeEdit ? "Change selected slopes" : "Change selected heights")
+        && !slopeEdit && statusMessage) {
+        statusMessage((delta > 0 ? "Raised by " : "Lowered by ")
+                      + DukeScale::describe(std::abs(delta) / DukeScale::zPerUnit));
+    }
 }
 
 void MapView3D::editShade(const DukeSurfaceHit &hit, int steps)
@@ -751,20 +860,7 @@ std::vector<MapView3D::SurfaceSelection> MapView3D::connectedSurfaceGroup(
         }
     };
     const auto surfaceZ = [&](MapDocument::SectorId id, bool floor, const QPointF &point) {
-        const auto &sector = m_snapshot.sectors()[id];
-        qreal z = floor ? sector.floorz : sector.ceilingz;
-        const int flags = floor ? sector.floorstat : sector.ceilingstat;
-        const int heinum = floor ? sector.floorheinum : sector.ceilingheinum;
-        if ((flags & 2) == 0 || sector.vertices.empty()) return z;
-        const QPointF a = m_snapshot.vertices()[sector.vertices[0]].position;
-        const QPointF b = m_snapshot.vertices()[sector.vertices[sector.nextWallIndex(0)]].position;
-        const QPointF delta = b - a;
-        const qreal length = std::hypot(delta.x(), delta.y());
-        if (length > 0.0) {
-            z += heinum * (delta.x() * (point.y() - a.y())
-                           - delta.y() * (point.x() - a.x())) / (length * 256.0);
-        }
-        return z;
+        return PlayerClearance::surfaceZ(m_snapshot, id, point, floor);
     };
     const auto surfacesMeet = [&](MapDocument::SectorId a, MapDocument::SectorId b,
                                   bool floor, const MapDocument::Wall &wall) {

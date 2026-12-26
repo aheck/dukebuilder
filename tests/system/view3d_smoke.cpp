@@ -284,6 +284,34 @@ int main(int argc, char **argv)
         std::cout << "In-game sprite scaling passed\n";
         return 0;
     }
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--ruler") {
+        MapDocument fixture;
+        require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");
+        editor->recoverDocument(fixture, {});
+        auto *views = qobject_cast<QStackedWidget *>(window.centralWidget());
+        views->setCurrentWidget(view);
+        QTest::qWait(100);
+        QString error;
+        require(view->start(fixture, {0, 0}, error), error.toUtf8().constData());
+        view->releaseMouseLook();
+        view->setFocus();
+        QCursor::setPos(view->mapToGlobal(view->rect().center()));
+        QTest::qWait(100);
+        const auto plain = view->grabFramebuffer();
+        auto *action = window.findChild<QAction *>("dukeHeightRuler");
+        auto *status = window.findChild<QLabel *>("clearanceStatusLabel");
+        require(action && !action->isChecked(), "Ruler off by default");
+        QTest::keyClick(view, Qt::Key_U);
+        QTest::qWait(100);
+        require(action->isChecked() && status && status->text().contains("64 units (1.33 Dukes)"),
+                "U shows wall height in both units");
+        require(view->grabFramebuffer() != plain, "Wall ruler draws ticks");
+        QTest::keyClick(view, Qt::Key_U);
+        QTest::qWait(100);
+        require(view->grabFramebuffer() == plain && status->text().isEmpty(), "Ruler toggles off cleanly");
+        view->stop();
+        return 0;
+    }
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--restore") {
         MapDocument fixture;
         require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");
@@ -864,7 +892,7 @@ int main(int argc, char **argv)
     }
     wheel(0.9,60,Qt::ControlModifier);
     const auto *clearance = window.findChild<QLabel *>("clearanceStatusLabel");
-    require(clearance && clearance->isVisible() && clearance->text().contains("128 units")
+    require(clearance && clearance->isVisible() && clearance->text().contains("128 units (2.67 Dukes)")
             && clearance->text().contains("Standing"), "Floor hover reports standing clearance");
     require(editor->document() == original, "Partial shade notch does not change geometry");
     const auto *helpStatus = window.findChild<QLabel *>("help3DStatusLabel");
@@ -930,6 +958,7 @@ int main(int argc, char **argv)
     wheel(0.9,60);
     require(editor->document().sectors()[0].floorz == -1024, "wheel raises floor");
     require(clearance->text().contains("128 units"), "Clearance follows floor height edits");
+    require(helpStatus->text().contains("128 units (2.67 Dukes)"), "Height feedback includes Dukes");
     wheel(0.9,12000);
     require(editor->document().sectors()[0].floorz == -1024, "reject floor above ceiling");
     QTest::keyClick(view, Qt::Key_H);

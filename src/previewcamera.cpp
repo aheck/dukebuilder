@@ -1,4 +1,5 @@
 #include "previewcamera.h"
+#include "playerclearance.h"
 #include <QPainterPath>
 #include <algorithm>
 #include <cmath>
@@ -199,7 +200,7 @@ void GravityCamera::move(const MapDocument &map, QPointF displacement, double se
 {
     // EDuke32's normal standing offsets, in Build Z coordinates (positive down).
     constexpr double eyeHeight = 40 * 256;
-    constexpr double stepHeight = 20 * 256;
+    constexpr double stepHeight = PlayerClearance::maxStep * 256;
     constexpr double clearance = 4 * 256;
     auto standingZ = [&](const MapDocument::Sector &room, QPointF p) {
         const double floor = surfaceZ(map, room, p, true);

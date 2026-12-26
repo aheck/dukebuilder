@@ -1,4 +1,5 @@
 #include "playerclearance.h"
+#include "dukescale.h"
 #include "propertiespanel.h"
 #include "angledial.h"
 #include "propertyvaluedelegate.h"
@@ -174,9 +175,15 @@ PropertiesPanel::PropertiesPanel(MapEditor *editor,
                     });
                     return;
                 }
-                bool valid = false;
-                qreal value = item->text(1).toDouble(&valid);
-                if (!valid) value = std::numeric_limits<qreal>::quiet_NaN();
+                qreal value = std::numeric_limits<qreal>::quiet_NaN();
+                if (property == MapEditor::Property::FloorZ || property == MapEditor::Property::CeilingZ
+                    || property == MapEditor::Property::Z || property == MapEditor::Property::RoomHeight) {
+                    value = DukeScale::parseZ(item->text(1), property == MapEditor::Property::RoomHeight).value_or(value);
+                } else {
+                    bool valid = false;
+                    const double number = item->text(1).toDouble(&valid);
+                    if (valid) { value = number; }
+                }
                 QTimer::singleShot(0, this, [this, index, property, value] {
                     if (index.isValid()) m_editor->setSelectedProperty(property, value);
                 });
@@ -250,6 +257,11 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                             : new QTreeWidgetItem(m_propertiesControl, {name, value});
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         item->setData(0, Qt::UserRole, static_cast<int>(property));
+        if (property == MapEditor::Property::FloorZ || property == MapEditor::Property::CeilingZ
+            || property == MapEditor::Property::Z) {
+            item->setToolTip(1, DukeScale::describe(value.toDouble() / DukeScale::zPerUnit)
+                + "\nEnter Build Z or signed Dukes, e.g. -1.5d. Negative Z is up.");
+        }
         return item;
     };
     const auto addTextureProperty = [&](const QString &name, int texture,
@@ -385,16 +397,24 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
         const auto &map = m_editor->document();
         const auto [low, high] = PlayerClearance::Gap(map, sector).range(map, sector);
         const auto fit = PlayerClearance::classify(low);
-        const QString height = qFuzzyCompare(low, high) ? number(low) : number(low) + "–" + number(high);
-        auto *heightRow = new QTreeWidgetItem(m_propertiesControl, {"Height", height + " units"});
+        const bool uniform = qFuzzyCompare(low, high);
+        // The narrow dock still needs room for both measurements.
+        const auto height = DukeScale::describe(low, high).replace(" (", "\n(");
+        auto *heightRow = uniform ? addProperty("Height", height, MapEditor::Property::RoomHeight)
+                                  : new QTreeWidgetItem(m_propertiesControl, {"Height", height});
+        if (uniform) {
+            // Keep the exact native value for editing, independent of display rounding.
+            heightRow->setData(1, Qt::UserRole, QString::number(low, 'g', 16));
+        }
         auto *clearanceRow = new QTreeWidgetItem(m_propertiesControl,
             {"Clearance", PlayerClearance::label(fit) + (fit == PlayerClearance::classify(high) ? "" : " (min)")});
         QPixmap swatch(12, 12);
         swatch.fill(PlayerClearance::color(fit));
         clearanceRow->setIcon(1, QIcon(swatch));
         for (auto *row : {heightRow, clearanceRow}) {
-            row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-            const auto tip = PlayerClearance::legend() + "\nMinimum gap: " + number(low)
+            const auto tip = height + (uniform
+                ? "\nEdit Height in units or Dukes (1.5d). The floor stays fixed.\n"
+                : "\nSloped range. Edit floor or ceiling Z to adjust it.\n") + PlayerClearance::legend() + "\nMinimum gap: " + number(low)
                 + " units. Standing margin: " + number(low - PlayerClearance::standing)
                 + " units. Crouching margin: " + number(low - PlayerClearance::crouching) + " units.";
             row->setToolTip(0, tip);
@@ -615,7 +635,10 @@ void PropertiesPanel::refreshLayers()
 
         const auto tooltip = QString("Sectors: %1\nAbove: %2\nBelow: %3\nTROR bunches: %4\nHeight range includes slopes; smaller Build Z is higher.")
             .arg(ids.join(", "), relatedLayers(layer.above), relatedLayers(layer.below), bunches.join(", "));
-        row->setToolTip(0, tooltip); row->setToolTip(1, tooltip);
+        const auto range = tooltip + "\nVertical span: "
+            + DukeScale::describe((layer.floorZ - layer.ceilingZ) / DukeScale::zPerUnit);
+        row->setToolTip(0, range);
+        row->setToolTip(1, range);
 
         if (layer.active) {
             active = static_cast<int>(index);

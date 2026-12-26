@@ -30,6 +30,8 @@ public:
     bool setGameSpriteSizes(bool enabled);
     /** Whether the 3D preview uses in-game sprite sizes instead of stored repeats. */
     bool gameSpriteSizes() const { return m_gameSpriteSizes; }
+    /** Toggle the projected half-Duke scale on the wall under the pointer. */
+    void setDukeRulerVisible(bool visible);
     void setTrorPlanesVisible(bool visible);
     bool trorPlanesVisible() const { return m_trorPlanes; }
     /** @brief Return the current camera pose in Build coordinates and degrees for playtesting. */
@@ -105,6 +107,9 @@ private:
     void editSelectedHeights(int steps, bool fine, bool slope);
     bool commitSurfaceEdit(MapDocument candidate, const QString &label);
     void updateSurfaceStatus();
+    void drawDukeRuler(const float *matrix);
+    bool m_dukeRuler = false;
+    QString m_wallMeasurement;
     QString m_surfaceStatus;
     QString m_clearance;
     QTimer m_timer;

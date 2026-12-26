@@ -618,10 +618,11 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->addPermanentWidget(modeLabel);
 
     auto *help3DLabel = new QLabel(
-        "WASD move · Mouse look · Shift faster · "
+        "WASD move · Mouse look · U ruler · Shift faster · "
         "Wheel height · Ctrl+wheel shade · Alt+wheel slope · "
         "Arrows pan · Shift+Arrows scale · A align selection · H highlight · Esc clear/release · Q 2D", this);
     help3DLabel->setObjectName("help3DStatusLabel");
+    help3DLabel->setTextFormat(Qt::PlainText);
     help3DLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     help3DLabel->setToolTip(help3DLabel->text());
     help3DLabel->setContentsMargins(8, 0, 8, 0);
@@ -1030,6 +1031,14 @@ MainWindow::MainWindow(QWidget *parent)
     playerMarker->setCheckable(true);
     playerMarker->setChecked(view3D->playerStartVisible());
     connect(playerMarker, &QAction::toggled, view3D, &MapView3D::setPlayerStartVisible);
+    auto *ruler = viewMenu->addAction("Duke Height Ruler in 3D");
+    ruler->setObjectName("dukeHeightRuler");
+    ruler->setCheckable(true);
+    ruler->setShortcut(QKeySequence(Qt::Key_U));
+    ruler->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    ruler->setAutoRepeat(false);
+    view3D->addAction(ruler);
+    connect(ruler, &QAction::toggled, view3D, &MapView3D::setDukeRulerVisible);
     auto *trorPlanes = viewMenu->addAction("Show solid TROR planes");
     trorPlanes->setObjectName("showTrorPlanesAction");
     trorPlanes->setCheckable(true);
@@ -1215,7 +1224,18 @@ MainWindow::MainWindow(QWidget *parent)
     view3D->wallSideChanged = [editor](std::size_t wall, bool reversed, const MapDocument::WallSide &values) {
         editor->setWallSideValues(wall, reversed, values);
     };
-    view3D->statusMessage = [this](const QString &message) { statusBar()->showMessage(message, 5000); };
+    // The permanent 3D fields can occupy the entire status bar. Put edit
+    // feedback in the flexible shortcut area so measurements remain visible.
+    auto *feedbackTimer = new QTimer(help3DLabel);
+    feedbackTimer->setSingleShot(true);
+    connect(feedbackTimer, &QTimer::timeout, help3DLabel, [help3DLabel] {
+        help3DLabel->setText(help3DLabel->toolTip());
+    });
+    view3D->statusMessage = [this, help3DLabel, feedbackTimer](const QString &message) {
+        statusBar()->showMessage(message, 5000);
+        help3DLabel->setText(message + "  ·  " + help3DLabel->toolTip());
+        feedbackTimer->start(3000);
+    };
     connect(toggle3D, &QAction::triggered, this, [=](bool enabled) {
         if (!enabled) { leave3D(); return; }
         // Read the pointer before swapping widgets or capturing the mouse.

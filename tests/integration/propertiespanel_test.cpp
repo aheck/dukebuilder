@@ -2,6 +2,9 @@
 #include "propertiespanel.h"
 #include "playerclearance.h"
 #include <QPainter>
+#include <QLineEdit>
+#include <QGraphicsItem>
+#include "dukescale.h"
 #include "texturebrowserwindow.h"
 
 #include <QApplication>
@@ -80,6 +83,7 @@ private slots:
     void initTestCase();
     void testSectorProperties();
     void testPlayerClearance();
+    void testDukeScale();
     void testWallProperties();
     void testSpriteProperties();
     void testTrorLayers();
@@ -96,6 +100,61 @@ void PropertiesPanelTest::initTestCase()
     QCoreApplication::setApplicationName("PropertiesPanel");
 }
 
+void PropertiesPanelTest::testDukeScale()
+{
+    QCOMPARE(DukeScale::describe(48), "48 units (1 Duke)");
+    QVERIFY(!DukeScale::parseZ("nan"));
+    QVERIFY(!DukeScale::parseZ("999999999d"));
+    QVERIFY(!DukeScale::parseZ("-1d", true));
+    PanelFixture fixture;
+    auto &editor = fixture.editor;
+    editor.setMode(MapEditor::Mode::Sectors);
+    fixture.click({512, 512});
+    auto change = [&](QString name, QString text) {
+        fixture.row(name)->setText(1, text);
+        QApplication::processEvents();
+    };
+    change("Floor Z", "0.5D");
+    QCOMPARE(editor.document().sectors()[0].floorz, 6144.0);
+    auto *tree = fixture.tree;
+    tree->resize(900, 600);
+    auto *height = fixture.row("Height");
+    tree->editItem(height, 1);
+    QLineEdit *input = nullptr;
+    for (auto *edit : tree->findChildren<QLineEdit *>()) {
+        if (edit->text() == "88") { input = edit; }
+    }
+    QVERIFY(input);
+    QCOMPARE(input->text(), "88");
+    input->selectAll();
+    QTest::keyClicks(input, "1.5d");
+    QTest::keyClick(input, Qt::Key_Return);
+    QTRY_COMPARE(editor.document().sectors()[0].ceilingz, -12288.0);
+    QCOMPARE(editor.document().sectors()[0].floorz, 6144.0);
+    QCOMPARE(editor.document().sectors()[0].ceilingz, -12288.0);
+    QCOMPARE(fixture.row("Height")->text(1), "72 units\n(1.5 Dukes)");
+    change("Height", "0d");
+    QCOMPARE(editor.document().sectors()[0].ceilingz, -12288.0);
+    change("Ceiling Z", "-2d");
+    QCOMPARE(editor.document().sectors()[0].ceilingz, -24576.0);
+    change("Height", "64");
+    QCOMPARE(editor.document().sectors()[0].ceilingz, -10240.0);
+    editor.undo();
+    QCOMPARE(editor.document().sectors()[0].ceilingz, -24576.0);
+
+    QVERIFY(fixture.map.addPolyline({{1024,0},{2048,0},{2048,1024},{1024,1024}}, true));
+    fixture.map.setSectorFloorZ(1, -12288);
+    editor.recoverDocument(fixture.map, {});
+    editor.setMode(MapEditor::Mode::Lines);
+    editor.centerOn(1024, 512);
+    const auto point = editor.mapFromScene(QPointF(1024, 512));
+    QTest::mouseMove(editor.viewport(), point);
+    auto *wall = editor.itemAt(point);
+    QVERIFY(wall);
+    QVERIFY2(wall->toolTip().contains("48 units (1 Duke)"), qPrintable(wall->toolTip()));
+    QVERIFY(wall->toolTip().contains("Too high"));
+}
+
 void PropertiesPanelTest::testPlayerClearance()
 {
     using namespace PlayerClearance;
@@ -109,9 +168,9 @@ void PropertiesPanelTest::testPlayerClearance()
     editor.setSectorFill(MapEditor::SectorFill::Clearance);
     editor.setMode(MapEditor::Mode::Sectors);
     fixture.click({512, 512});
-    QCOMPARE(fixture.row("Height")->text(1), "64 units");
+    QCOMPARE(fixture.row("Height")->text(1), "64 units\n(1.33 Dukes)");
     QCOMPARE(fixture.row("Clearance")->text(1), "Standing");
-    QVERIFY(!(fixture.row("Height")->flags() & Qt::ItemIsEditable));
+    QVERIFY(fixture.row("Height")->flags() & Qt::ItemIsEditable);
     QVERIFY(!(fixture.row("Clearance")->flags() & Qt::ItemIsEditable));
     editor.setSelectedProperty(MapEditor::Property::CeilingZ, -32 * 256);
     QCOMPARE(fixture.row("Clearance")->text(1), "Crouching");
@@ -127,7 +186,8 @@ void PropertiesPanelTest::testPlayerClearance()
     editor.setMode(MapEditor::Mode::Sectors);
     editor.centerOn(512, 512);
     fixture.click({512, 512});
-    QCOMPARE(fixture.row("Height")->text(1), "16–48 units");
+    QCOMPARE(fixture.row("Height")->text(1), "16–48 units\n(0.33–1 Dukes)");
+    QVERIFY(!(fixture.row("Height")->flags() & Qt::ItemIsEditable));
     QCOMPARE(fixture.row("Clearance")->text(1), "Too low (min)");
     editor.setMode(MapEditor::Mode::Lines);
     QImage image(1024, 1024, QImage::Format_RGB32);

@@ -126,6 +126,7 @@ public:
         Lotag,
         FloorZ,
         CeilingZ,
+        RoomHeight,
         FloorTexture,
         CeilingTexture,
         SectorLotag,

@@ -124,6 +124,13 @@ void PropertyValueDelegate::setEditorData(QWidget *editor, const QModelIndex &in
         textureEditor->value->setText(index.data(Qt::EditRole).toString());
         return;
     }
+    if (index.siblingAtColumn(0).data(Qt::UserRole).toInt() == int(MapEditor::Property::RoomHeight)) {
+        if (auto *edit = qobject_cast<QLineEdit *>(editor)) {
+            edit->setText(index.data(Qt::UserRole).toString());
+            edit->selectAll();
+            return;
+        }
+    }
     QStyledItemDelegate::setEditorData(editor, index);
 }
 

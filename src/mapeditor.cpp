@@ -1,4 +1,5 @@
 #include "playerclearance.h"
+#include "dukescale.h"
 #include "mapeditor.h"
 #include <QInputDialog>
 #include <QComboBox>
@@ -106,23 +107,37 @@ sectorAtPosition(const MapDocument &document, const QPointF &position,
     return found;
 }
 
-qreal sectorFloorZAt(const MapDocument &document, MapDocument::SectorId id, const QPointF &position, bool floor = true)
+QString roomDimensions(const MapDocument &map, const MapDocument::Sector &sector)
 {
-    const auto &sector = document.sectors()[id];
-    qreal z = floor ? sector.floorz : sector.ceilingz;
-    if (((floor ? sector.floorstat : sector.ceilingstat) & 2) == 0 || sector.vertices.empty()) {
-        return z;
-    }
-    const QPointF a = document.vertices()[sector.vertices[0]].position;
-    const QPointF b = document.vertices()[sector.vertices[sector.nextWallIndex(0)]].position;
-    const QPointF delta = b - a;
-    const qreal length = std::hypot(delta.x(), delta.y());
-    if (length > 0.0) {
-        z += (floor ? sector.floorheinum : sector.ceilingheinum)
-             * (delta.x() * (position.y() - a.y()) - delta.y() * (position.x() - a.x())) / (length * 256.0);
-    }
-    return z;
+    const auto [low, high] = PlayerClearance::Gap(map, sector).range(map, sector);
+    return QString("ceiling %1, floor %2 · %3").arg(sector.ceilingz).arg(sector.floorz)
+        .arg(DukeScale::describe(low, high));
 }
+
+// Keep arrow stepping in Build Z while allowing signed Duke measurements.
+class HeightSpinBox final : public QSpinBox {
+protected:
+    QValidator::State validate(QString &input, int &pos) const override
+    {
+        const auto z = DukeScale::parseZ(input);
+        if (z && *z >= minimum() && *z <= maximum() && *z == std::round(*z)) {
+            return QValidator::Acceptable;
+        }
+        if (input.contains('.') || input.endsWith('d', Qt::CaseInsensitive) || z) {
+            return QValidator::Intermediate;
+        }
+        return QSpinBox::validate(input, pos);
+    }
+
+    int valueFromText(const QString &text) const override
+    {
+        const auto z = DukeScale::parseZ(text);
+        if (z && *z >= minimum() && *z <= maximum()) {
+            return int(*z);
+        }
+        return QSpinBox::valueFromText(text);
+    }
+};
 
 class LineLengthItem final : public QGraphicsSimpleTextItem {
 public:
@@ -213,7 +228,8 @@ private:
 
 class WallItem final : public QGraphicsLineItem {
 public:
-    WallItem(const QLineF &line, bool twoSided) : QGraphicsLineItem(line), m_twoSided(twoSided)
+    WallItem(const QLineF &line, const MapDocument &map, MapDocument::WallId id)
+        : QGraphicsLineItem(line), m_map(map), m_twoSided(map.walls()[id].isTwoSided())
     {
         // Scene geometry is immutable: edits replace items in rebuildScene().
         // Qt asks for bounds frequently while panning and hit-testing, so do
@@ -294,6 +310,27 @@ protected:
         QGraphicsLineItem::hoverEnterEvent(event);
     }
 
+    void hoverMoveEvent(QGraphicsSceneHoverEvent *event) override
+    {
+        const auto id = data(wallIdRole).toULongLong();
+        if (m_twoSided && id < m_map.walls().size() && m_map.walls()[id].isTwoSided()) {
+            const auto &wall = m_map.walls()[id];
+            const auto a = *wall.forwardSector;
+            const auto b = *wall.reverseSector;
+            // Sample both slopes at the same point on the edge, not within the hit tolerance.
+            const auto edge = line().p2() - line().p1();
+            const auto t = QPointF::dotProduct(event->pos() - line().p1(), edge)
+                         / std::max(1e-12, QPointF::dotProduct(edge, edge));
+            const auto p = line().pointAt(std::clamp(t, 0.0, 1.0));
+            const double delta = PlayerClearance::surfaceZ(m_map, a, p) - PlayerClearance::surfaceZ(m_map, b, p);
+            const double step = std::abs(delta) / DukeScale::zPerUnit;
+            const QString note = step == 0 ? "Level floors"
+                : step <= PlayerClearance::maxStep ? "Within step height" : "Too high to step up";
+            setToolTip(QString("Floor difference: %1\n%2").arg(DukeScale::describe(step), note));
+        }
+        QGraphicsLineItem::hoverMoveEvent(event);
+    }
+
     void hoverLeaveEvent(QGraphicsSceneHoverEvent *event) override
     {
         m_hovered = false;
@@ -313,6 +350,7 @@ protected:
 private:
     QPainterPath m_hitShape;
     QRectF m_bounds;
+    const MapDocument &m_map;
     bool m_twoSided = false;
     bool m_firstWallHighlighted = false;
     WallSideMarker *m_sideMarker = nullptr;
@@ -1400,6 +1438,13 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         case Property::FloorZ:
             m_document.setSectorFloorZ(sectorId, value);
             break;
+        case Property::RoomHeight: {
+            const double ceiling = updatedSector.floorz - value;
+            if (value > 0 && ceiling >= std::numeric_limits<qint32>::min()) {
+                m_document.setSectorCeilingZ(sectorId, ceiling);
+            }
+            break;
+        }
         case Property::CeilingZ:
             m_document.setSectorCeilingZ(sectorId, value);
             break;
@@ -1463,6 +1508,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         case Property::SectorLotag:
         case Property::FloorZ:
         case Property::CeilingZ:
+        case Property::RoomHeight:
         case Property::FloorTexture:
         case Property::CeilingTexture:
             return;
@@ -1549,6 +1595,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         case Property::SectorLotag:
         case Property::FloorZ:
         case Property::CeilingZ:
+        case Property::RoomHeight:
         case Property::FloorTexture:
         case Property::CeilingTexture:
             return;
@@ -2051,8 +2098,8 @@ void MapEditor::focusSelectedHeightRange()
         double lo = std::numeric_limits<double>::infinity(), hi = -lo;
         for (auto v : m_document.sectors()[s].vertices) {
             const auto p = m_document.vertices()[v].position;
-            lo = std::min(lo, double(sectorFloorZAt(m_document, s, p, false)));
-            hi = std::max(hi, double(sectorFloorZAt(m_document, s, p)));
+            lo = std::min(lo, double(PlayerClearance::surfaceZ(m_document, s, p, false)));
+            hi = std::max(hi, double(PlayerClearance::surfaceZ(m_document, s, p)));
         }
         return std::pair{lo, hi};
     };
@@ -2259,7 +2306,7 @@ std::optional<MapDocument::SectorId> MapEditor::trorTarget()
     QStringList choices;
     for (auto id : candidates) {
         const auto &s = m_document.sectors()[id];
-        choices.append(QString("Sector %1 — ceiling %2, floor %3").arg(id).arg(s.ceilingz).arg(s.floorz));
+        choices.append(QString("Sector %1 — %2").arg(id).arg(roomDimensions(m_document, s)));
     }
     bool ok = false;
     const auto choice =
@@ -2468,14 +2515,26 @@ void MapEditor::extendSelectedTror(bool floor)
     if (!id) {
         return;
     }
-    bool ok = false;
-    const int height = QInputDialog::getInt(
-        this, "Extend TROR sector",
-        "New room height (Build Z units):\nTROR reserves interface X panning and linked wall lotag/extra; those fields will be reset.",
-        32768, 1, 1048576, 1024, &ok);
-    if (!ok) {
-        return;
-    }
+    QDialog dialog(this);
+    dialog.setWindowTitle("Extend TROR sector");
+    QFormLayout layout(&dialog);
+    HeightSpinBox input;
+    input.setRange(1, 1048576);
+    input.setSingleStep(1024);
+    input.setValue(32768);
+    layout.addRow("Height (Build Z or Dukes, e.g. 1.5d)", &input);
+    QLabel preview;
+    const auto refresh = [&] { preview.setText(DukeScale::describe(input.value() / DukeScale::zPerUnit)); };
+    connect(&input, &QSpinBox::valueChanged, &dialog, refresh);
+    refresh();
+    layout.addRow(&preview);
+    layout.addRow(new QLabel("TROR resets interface X panning and linked wall lotag/extra."));
+    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout.addRow(&buttons);
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) { return; }
+    const int height = input.value();
     Edit edit(this, floor ? "Extend TROR floor" : "Extend TROR ceiling");
     QString error;
     const auto created = m_document.extendTror(*id, floor, height, error);
@@ -2580,7 +2639,8 @@ void MapEditor::filterEditingHeight()
     QDialog dialog(this);
     dialog.setWindowTitle("Editable height range (Build Z)");
     QFormLayout layout(&dialog);
-    QSpinBox top, bottom;
+    HeightSpinBox top, bottom;
+    layout.addRow(new QLabel("Enter Build Z or signed Dukes (e.g. -1.5d)."));
     for (auto *box : {&top, &bottom}) {
         box->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
     }
@@ -2588,6 +2648,15 @@ void MapEditor::filterEditingHeight()
     bottom.setValue(0);
     layout.addRow("Top Z (smaller):", &top);
     layout.addRow("Bottom Z (larger):", &bottom);
+    QLabel span;
+    const auto refresh = [&] {
+        const double gap = double(bottom.value()) - top.value();
+        span.setText(gap > 0 ? DukeScale::describe(gap / DukeScale::zPerUnit) : "Invalid range");
+    };
+    connect(&top, &QSpinBox::valueChanged, &dialog, refresh);
+    connect(&bottom, &QSpinBox::valueChanged, &dialog, refresh);
+    refresh();
+    layout.addRow("Span", &span);
     QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout.addRow(&buttons);
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -2605,8 +2674,8 @@ void MapEditor::filterEditingHeight()
         double ceiling = std::numeric_limits<double>::infinity(), floor = -ceiling;
         for (const auto v : m_document.sectors()[s].vertices) {
             const auto p = m_document.vertices()[v].position;
-            ceiling = std::min(ceiling, double(sectorFloorZAt(m_document, s, p, false)));
-            floor = std::max(floor, double(sectorFloorZAt(m_document, s, p)));
+            ceiling = std::min(ceiling, double(PlayerClearance::surfaceZ(m_document, s, p, false)));
+            floor = std::max(floor, double(PlayerClearance::surfaceZ(m_document, s, p)));
         }
         if (ceiling < bottom.value() && floor > top.value()) {
             sectors.insert(s);
@@ -2637,7 +2706,7 @@ bool MapEditor::resolveDrawingScope(const QPointF &position)
     QStringList choices;
     for (const auto s : candidates) {
         const auto &sector = m_document.sectors()[s];
-        choices.append(QString("Sector %1 — ceiling %2, floor %3").arg(s).arg(sector.ceilingz).arg(sector.floorz));
+        choices.append(QString("Sector %1 — %2").arg(s).arg(roomDimensions(m_document, sector)));
     }
     bool ok = false;
     const auto choice = QInputDialog::getItem(
@@ -2681,7 +2750,7 @@ bool MapEditor::resolveAmbiguousPick(const QPoint &position)
                             .arg(id);
         if (m_mode == Mode::Sectors) {
             const auto &s = m_document.sectors()[id];
-            label += QString(" — ceiling %1, floor %2").arg(s.ceilingz).arg(s.floorz);
+            label += " — " + roomDimensions(m_document, s);
         } else if (m_mode == Mode::Sprites) {
             const auto &sprite = m_document.sprites()[id];
             label += QString(" — sector %1, Z %2")
@@ -3612,8 +3681,8 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, Plac
     }
     if (placement == Placement::Player) {
         Edit edit(this, "Move player start");
-        const auto floor = sectorFloorZAt(m_document, *sectorId, position);
-        const auto ceiling = sectorFloorZAt(m_document, *sectorId, position, false);
+        const auto floor = PlayerClearance::surfaceZ(m_document, *sectorId, position);
+        const auto ceiling = PlayerClearance::surfaceZ(m_document, *sectorId, position, false);
         m_document.setPlayerStartPosition(position);
         m_document.setPlayerStartSector(*sectorId);
         m_document.setPlayerStartZ(floor - std::min(6144.0, (floor - ceiling) * 0.5));
@@ -3633,7 +3702,7 @@ void MapEditor::createSpriteAt(const QPoint &pointer, bool disableSnapping, Plac
     }
     if (sectorId) {
         sprite.sectorId = sectorId;
-        sprite.z = sectorFloorZAt(m_document, *sectorId, position);
+        sprite.z = PlayerClearance::surfaceZ(m_document, *sectorId, position);
     }
     m_document.setSprite(id, sprite);
     const auto showSprite = [this, id, chooseTexture, multiplayer] {
@@ -5485,7 +5554,7 @@ void MapEditor::rebuildScene()
         const MapDocument::Wall &wall = m_document.walls()[wallId];
         const QPointF start = m_document.vertices()[wall.start].position;
         const QPointF end = m_document.vertices()[wall.end].position;
-        auto *item = new WallItem(QLineF(start, end), wall.isTwoSided());
+        auto *item = new WallItem(QLineF(start, end), m_document, wallId);
         m_screenSizedItems.push_back(item->sideMarker());
         item->setInteractive(m_mode == Mode::Lines);
         item->setData(wallIdRole, static_cast<qulonglong>(wallId));

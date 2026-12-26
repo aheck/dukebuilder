@@ -992,9 +992,13 @@ void MapEditorDrawingTest::testEditLinkedTrorLayers()
     bool extensionPrompted = false;
     QTimer extensionTimer;
     QObject::connect(&extensionTimer, &QTimer::timeout, &editor, [&] {
-        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (dialog && dialog->windowTitle() == "Extend TROR sector") {
             extensionPrompted = true;
-            dialog->setIntValue(8192);
+            auto *input = dialog->findChild<QSpinBox *>();
+            input->selectAll();
+            QTest::keyClicks(input, "1.5d");
+            input->interpretText();
             dialog->accept();
         }
     });
@@ -1005,6 +1009,7 @@ void MapEditorDrawingTest::testEditLinkedTrorLayers()
                  && editor.editingScope() == std::optional<std::set<MapDocument::SectorId>>({2}),
              "Extension command creates and isolates new layer");
     const auto extended = editor.document();
+    QCOMPARE(extended.sectors()[2].floorz - extended.sectors()[2].ceilingz, 18432.0);
     editor.undo();
     QVERIFY2(editor.document() == tror, "Extension undo restores map");
     editor.redo();

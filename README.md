@@ -131,6 +131,23 @@ the corresponding images inside sectors. **Plain fill** restores the original
 untextured appearance (the default). Missing textures use the plain fill.
 Selection and hover highlighting remain visible in all fill modes.
 
+### Duke for Scale
+
+One **Duke** (`1d`) is 48 height units, or 12,288 Build Z. It approximates the
+standing sprite. Eye height and movement clearance are separate measurements.
+
+- In **Sectors** mode, edit **Height** in units or Dukes. Both `72` and `1.5d`
+  set a 72-unit room by moving the ceiling while keeping the floor fixed.
+  Rooms with varying clearance show a read-only range. Edit their planes directly.
+- Floor, ceiling, sprite and player start Z fields accept signed Dukes.
+  `-1.5d` means Z −18432. Plain numbers in Z fields retain their Build Z meaning.
+  The height filter and TROR extension dialog also accept `d`.
+- In **Lines** mode, hover over a shared wall to compare floor heights at that point.
+  The step hint checks the 20-unit rise limit only.
+- In **3D**, press **U** or use **View → Duke Height Ruler in 3D**. Point at a wall
+  to measure it from its base, including individual ledges and overhead sections.
+  Ticks start at half-Duke intervals and thin out with distance.
+
 **Player Clearance** colors the local floor-to-ceiling gap for a normal Duke
 on level ground. Green means standing (44 units or more), yellow means crouching
 (22 to under 44), and red means too low (under 22). On slopes the colors follow
