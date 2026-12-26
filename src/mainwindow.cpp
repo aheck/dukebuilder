@@ -1000,6 +1000,20 @@ MainWindow::MainWindow(QWidget *parent)
     connect(spritesAction, &QAction::toggled, editor, &MapEditor::setSpritesVisible);
     auto *toggle3D = viewMenu->addAction("3D Mode");
     toggle3D->setObjectName("toggle3D");
+    auto *gameSizes = viewMenu->addAction("Use In-Game Sprite Sizes in 3D");
+    gameSizes->setObjectName("gameSpriteSizes3D");
+    gameSizes->setCheckable(true);
+    gameSizes->setChecked(view3D->gameSpriteSizes());
+    connect(gameSizes, &QAction::toggled, view3D, [view3D, gameSizes](bool enabled) {
+        if (!view3D->setGameSpriteSizes(enabled)) {
+            gameSizes->setChecked(view3D->gameSpriteSizes());
+        }
+    });
+    auto *playerMarker = viewMenu->addAction("Show Player Start in 3D");
+    playerMarker->setObjectName("showPlayerStart3D");
+    playerMarker->setCheckable(true);
+    playerMarker->setChecked(view3D->playerStartVisible());
+    connect(playerMarker, &QAction::toggled, view3D, &MapView3D::setPlayerStartVisible);
     auto *trorPlanes = viewMenu->addAction("Show solid TROR planes");
     trorPlanes->setObjectName("showTrorPlanesAction");
     trorPlanes->setCheckable(true);

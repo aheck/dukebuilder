@@ -20,6 +20,7 @@ private slots:
     void testPlacement_data();
     void testPlacement();
     void testSlopedFloor();
+    void testPlayerStartFloor();
     void testEmptyMap();
     void testPlaytestPlacement();
     void testPlaytestLayers();
@@ -50,6 +51,28 @@ void PreviewCameraTest::testPlacement()
         QCOMPARE(snapshot.playerStart().position, point);
     }
     QVERIFY2(document == original, "do not modify editor data");
+}
+
+void PreviewCameraTest::testPlayerStartFloor()
+{
+    auto document = room();
+    auto start = document.playerStart();
+    start.position = {-1, 200};
+    QVERIFY(!playerStartFloor(document, start));
+    start.position = {1024, 1024};
+    auto sector = document.sectors()[0];
+    sector.floorstat = 2;
+    sector.floorheinum = 256;
+    document.setSector(0, sector);
+    QCOMPARE(playerStartFloor(document, start).value(), 1024.);
+    QString error;
+    const auto duplicate = room();
+    QVERIFY(document.pasteSectors(duplicate, {}, error));
+    QVERIFY(!playerStartFloor(document, start));
+    start.sectorId = 1;
+    QCOMPARE(playerStartFloor(document, start).value(), 0.);
+    document.setSectorFloorZ(1, -512);
+    QCOMPARE(playerStartFloor(document, start).value(), -512.);
 }
 
 void PreviewCameraTest::testSlopedFloor()

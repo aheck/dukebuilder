@@ -262,6 +262,7 @@ app_sources = [
     'src/shortcuthelp.cpp',
     'src/recovery.cpp',
     'src/mapview3d.cpp',
+    'src/playerstartmarker.cpp',
     'src/previewcamera.cpp',
     'src/angledial.cpp',
     'src/angledial.h',

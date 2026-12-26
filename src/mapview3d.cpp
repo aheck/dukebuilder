@@ -3,6 +3,7 @@
 #include <QtMath>
 #include "mapsave.h"
 #include "previewcamera.h"
+#include "previewsprites.h"
 #include "walltexturealignment.h"
 #include <libduke/art.h>
 #include <QCursor>
@@ -14,6 +15,7 @@
 #include <QActionGroup>
 #include <QMenu>
 #include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QSettings>
 #include <QPainter>
 #include <QWheelEvent>
@@ -48,6 +50,8 @@ MapView3D::MapView3D(QWidget *parent) : QOpenGLWidget(parent)
 #ifdef Q_OS_MACOS
     QCoreApplication::instance()->installNativeEventFilter(this);
 #endif
+    m_gameSpriteSizes = QSettings().value("view3D/gameSpriteSizes", true).toBool();
+    m_showPlayerStart = QSettings().value("view3D/playerStart", true).toBool();
     m_trorPlanes = QSettings().value("view3D/trorPlanes", false).toBool();
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
@@ -85,6 +89,7 @@ void MapView3D::cleanup()
         makeCurrent();
         duke_renderer_destroy(m_renderer);
         m_renderer = nullptr;
+        m_playerMarker.clear();
         sg_shutdown();
         m_sokol = false;
         doneCurrent();
@@ -109,6 +114,9 @@ bool MapView3D::start(const MapDocument &document, const QPointF &pointer, QStri
     m_renderer = nullptr;
     bool ok = withBuildMap(snapshot, error, [&](DukeMapFile &map, QString &diagnostic) {
         duke_camera_init_from_map(&m_camera, &map);
+        if (m_gameSpriteSizes) {
+            PreviewSprites::applyGameSizes(map);
+        }
         for (const auto &filename : archives) {
             DukeGrpFile *grp = duke_grp_new();
             if (!grp) { diagnostic = "Unable to allocate the GRP archive."; return false; }
@@ -117,6 +125,9 @@ bool MapView3D::start(const MapDocument &document, const QPointF &pointer, QStri
                 DukeRendererDesc desc{SG_PIXELFORMAT_RGBA8, SG_PIXELFORMAT_DEPTH_STENCIL, 1};
                 char message[512]{};
                 m_renderer = duke_renderer_create(&map, grp, &desc, message, sizeof(message));
+                if (m_renderer) {
+                    m_playerMarker.load(grp);
+                }
                 diagnostic = QString::fromUtf8(message);
             } else { diagnostic = QString::fromUtf8(grp->last_error); }
             duke_grp_free(grp);
@@ -127,6 +138,7 @@ bool MapView3D::start(const MapDocument &document, const QPointF &pointer, QStri
     }, BuildMapValidation::Preview);
     doneCurrent();
     if (!ok) { return false; }
+    m_playerMarker.setStart(document, document.playerStart());
     m_snapshot = std::move(snapshot);
     m_selection.clear();
     ++m_selectionRevision;
@@ -142,6 +154,28 @@ bool MapView3D::start(const MapDocument &document, const QPointF &pointer, QStri
     captureLook();
     return true;
 }
+bool MapView3D::setGameSpriteSizes(bool enabled)
+{
+    if (enabled == m_gameSpriteSizes) {
+        return true;
+    }
+    m_gameSpriteSizes = enabled;
+    // Rebuild from the unmodified snapshot so picking follows the visible sprite bounds.
+    if (m_active && !applySnapshot(m_snapshot)) {
+        m_gameSpriteSizes = !enabled;
+        return false;
+    }
+    QSettings().setValue("view3D/gameSpriteSizes", enabled);
+    return true;
+}
+
+void MapView3D::setPlayerStartVisible(bool visible)
+{
+    m_showPlayerStart = visible;
+    QSettings().setValue("view3D/playerStart", visible);
+    update();
+}
+
 void MapView3D::setTrorPlanesVisible(bool visible)
 {
     m_trorPlanes = visible;
@@ -218,10 +252,15 @@ void MapView3D::paintGL()
     pass.swapchain.gl.framebuffer = defaultFramebufferObject();
     pass.action.colors[0].load_action = SG_LOADACTION_CLEAR;
     pass.action.colors[0].clear_value = {0.04f, 0.05f, 0.07f, 1};
+    pass.action.depth.store_action = SG_STOREACTION_STORE;
     sg_begin_pass(&pass);
     duke_renderer_draw(m_renderer, matrix);
     sg_end_pass();
     sg_commit();
+    if (m_showPlayerStart) {
+        context()->functions()->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+        m_playerMarker.draw(m_camera, matrix);
+    }
     updateSurfaceStatus();
 }
 
@@ -794,7 +833,11 @@ bool MapView3D::refreshDocument(const MapDocument &document)
     if (!m_active) return true;
     m_wheelRemainder = 0;
     m_keys.clear();
-    return applySnapshot(document);
+    if (!applySnapshot(document)) {
+        return false;
+    }
+    m_playerMarker.setStart(document, document.playerStart());
+    return true;
 }
 
 bool MapView3D::applySnapshot(MapDocument candidate)
@@ -819,6 +862,9 @@ bool MapView3D::applySnapshot(MapDocument candidate)
     }
     makeCurrent();
     const bool ok = withBuildMap(candidate, error, [&](DukeMapFile &map, QString &diagnostic) {
+        if (m_gameSpriteSizes) {
+            PreviewSprites::applyGameSizes(map);
+        }
         DukeGrpFile *grp = duke_grp_new();
         if (!grp) { diagnostic = "Unable to allocate the GRP archive."; return false; }
         const auto name = QFile::encodeName(m_archive);
@@ -849,6 +895,7 @@ bool MapView3D::applySnapshot(MapDocument candidate)
         duke_renderer_set_sprite_picking_enabled(m_renderer, true);
         duke_renderer_set_tror_planes_visible(m_renderer, m_trorPlanes);
         m_snapshot = std::move(candidate);
+        m_playerMarker.updateFloor(m_snapshot);
         syncSelection();
     }
     doneCurrent();

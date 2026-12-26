@@ -1,5 +1,6 @@
 #include "mapdocument.h"
 #include "mapsave.h"
+#include "previewsprites.h"
 #include <libduke/map.h>
 #include <QCoreApplication>
 #include <QFile>
@@ -235,6 +236,7 @@ private slots:
     void testOpenAndRejectMalformedMaps();
     void testImportedHole();
     void testCheckMapDiagnostics();
+    void testPreviewSpriteSizes();
     void testPreviewCrossingWalls();
     void testPreviewCollinearWalls();
     void testSmallMapsUseVersionSeven();
@@ -991,6 +993,57 @@ void MapSaveTest::testCheckMapDiagnostics()
                 .arg(result.id)));
     result = checkMap(MapDocument{});
     QVERIFY2(!result.valid && result.target == MapCheckResult::Target::Map, "Empty map has map-wide diagnostic");
+}
+
+void MapSaveTest::testPreviewSpriteSizes()
+{
+    auto source = room();
+    struct Example {
+        int tile, x, y;
+        int palette = 0;
+        int flags = 0;
+    };
+    const std::vector<Example> examples = {
+        {28, 32, 32}, {40, 16, 16}, {49, 32, 32}, {26, 9, 9}, {53, 32, 32}, {57, 32, 32},
+        {60, 32, 32, 21}, {100, 32, 32}, {1680, 40, 40}, {1744, 40, 40}, {2000, 40, 40},
+        {1267, 48, 48}, {1550, 60, 60}, {1975, 60, 60}, {4610, 40, 40}, {2630, 80, 80},
+        {2630, 40, 40, 21}, {1405, 42, 36}, {2566, 4, 5, 0, 16}, {2567, 32, 6},
+        // Cactus, dead trooper, mod tile, and invisible pickup keep their original repeats.
+        {911, 63, 55}, {1734, 63, 55}, {6000, 63, 55}, {28, 63, 55, 0, 32768},
+    };
+    for (const auto &example : examples) {
+        auto id = source.addSprite({double(source.sprites().size() * 16), 0});
+        auto sprite = source.sprites()[id];
+        sprite.texture = example.tile;
+        sprite.palette = example.palette;
+        sprite.cstat = example.flags;
+        sprite.xrepeat = 63;
+        sprite.yrepeat = 55;
+        source.setSprite(id, sprite);
+    }
+    const auto original = source;
+    QString error;
+    const auto preview = [&](DukeMapFile &map, QString &) {
+        PreviewSprites::applyGameSizes(map);
+        for (size_t i = 0; i < examples.size(); ++i) {
+            const auto &sprite = *map.sprites[i];
+            QCOMPARE(sprite.xrepeat, examples[i].x);
+            QCOMPARE(sprite.yrepeat, examples[i].y);
+            QCOMPARE(static_cast<uint16_t>(sprite.cstat), examples[i].flags);
+        }
+        return true;
+    };
+    QVERIFY2(withBuildMap(source, error, preview, BuildMapValidation::Preview), qPrintable(error));
+    QVERIFY(source == original);
+    MapSaveFixture files;
+    files.save(source, files.roundTripPath);
+    MapDocument loaded;
+    files.open(loaded, files.roundTripPath);
+    QCOMPARE(loaded.sprites().size(), examples.size());
+    for (const auto &sprite : loaded.sprites()) {
+        QCOMPARE(sprite.xrepeat, 63);
+        QCOMPARE(sprite.yrepeat, 55);
+    }
 }
 
 void MapSaveTest::testPreviewCrossingWalls()

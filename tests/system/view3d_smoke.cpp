@@ -247,6 +247,93 @@ int main(int argc, char **argv)
                                               seedWall, seedReversed).size() == 3,
                 "Wall mass selection follows connected sides with matching textures");
     }
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--sprite-sizes") {
+        MapDocument fixture;
+        require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");
+        fixture.setSectorCeilingZ(0, -16384);
+        const auto id = fixture.addSprite({1024, 0});
+        fixture.setSpriteTexture(id, 28);
+        fixture.setSpriteZ(id, -4096);
+        editor->recoverDocument(fixture, {});
+        auto *sizes = window.findChild<QAction *>("gameSpriteSizes3D");
+        require(sizes && sizes->isChecked(), "In-game sizes default to on");
+        auto *views = qobject_cast<QStackedWidget *>(window.centralWidget());
+        views->setCurrentWidget(view);
+        QTest::qWait(100);
+        QString error;
+        require(view->start(fixture, {-1024, 0}, error), error.toUtf8().constData());
+        view->releaseMouseLook();
+        view->setPlayerStartVisible(false);
+        const auto scaled = view->grabFramebuffer();
+        sizes->setChecked(false);
+        const auto raw = view->grabFramebuffer();
+        require(!scaled.isNull() && scaled != raw, "Shotgun pickup shrinks in game-size mode");
+        auto reference = fixture;
+        auto sprite = reference.sprites()[id];
+        sprite.xrepeat = sprite.yrepeat = 32;
+        reference.setSprite(id, sprite);
+        require(view->refreshDocument(reference), "Load explicit 32 x 32 shotgun");
+        require(view->grabFramebuffer() == scaled, "Game preview matches explicit 32 x 32 repeats");
+        require(view->refreshDocument(fixture), "Restore stored 64 x 64 repeats");
+        require(view->grabFramebuffer() == raw, "Stored scale survives preview rebuild");
+        sizes->setChecked(true);
+        require(view->grabFramebuffer() == scaled, "Game scale reapplied on toggle");
+        require(editor->document() == fixture, "Preview sizes leave editor properties unchanged");
+        view->stop();
+        std::cout << "In-game sprite scaling passed\n";
+        return 0;
+    }
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "--player-start") {
+        MapDocument fixture;
+        require(fixture.addPolyline({{-2048,-2048},{2048,-2048},{2048,2048},{-2048,2048}}, true), "room");
+        fixture.setSectorCeilingZ(0, -16384);
+        fixture.setPlayerStartPosition({1024, 0});
+        fixture.setPlayerStartAngle(180);
+        editor->recoverDocument(fixture, {});
+        auto *showStart = window.findChild<QAction *>("showPlayerStart3D");
+        require(showStart && showStart->isChecked(), "Player start marker defaults to visible");
+        auto *views = qobject_cast<QStackedWidget *>(window.centralWidget());
+        views->setCurrentWidget(view);
+        QTest::qWait(100);
+        QString error;
+        require(view->start(fixture, {-1024, 0}, error), error.toUtf8().constData());
+        view->releaseMouseLook();
+        auto camera = MapView3DTest::camera(*view);
+        camera.yaw = camera.pitch = 0;
+        MapView3DTest::setCamera(*view, camera);
+        auto visible = view->grabFramebuffer();
+        showStart->setChecked(false);
+        auto hidden = view->grabFramebuffer();
+        require(!visible.isNull() && visible != hidden, "Marker renders away from the free camera");
+        showStart->setChecked(true);
+        require(view->grabFramebuffer() == visible, "Re-enabling marker restores the same pixels");
+        auto turned = fixture;
+        turned.setPlayerStartAngle(90);
+        require(view->refreshDocument(turned), "Refresh marker orientation");
+        const auto side = view->grabFramebuffer();
+        require(side != visible && side != hidden, "Player angle changes the standing frame");
+
+        // A camera at the start must not be inside a billboard.
+        camera.position[0] = 0.875f;
+        MapView3DTest::setCamera(*view, camera);
+        const auto nearStart = view->grabFramebuffer();
+        showStart->setChecked(false);
+        require(view->grabFramebuffer() == nearStart, "Marker hides near camera");
+        camera.position[0] = -1;
+        MapView3DTest::setCamera(*view, camera);
+        auto behindWall = fixture;
+        require(behindWall.addPolyline({{3072,-1024},{5120,-1024},{5120,1024},{3072,1024}}, true), "second room");
+        behindWall.setPlayerStartPosition({4096, 0});
+        behindWall.setPlayerStartSector(1);
+        require(view->refreshDocument(behindWall), "Refresh start behind wall");
+        const auto blocked = view->grabFramebuffer();
+        showStart->setChecked(true);
+        require(view->grabFramebuffer() == blocked, "Wall occludes marker");
+        require(editor->document() == fixture, "Marker leaves real start and sprites unchanged");
+        view->stop();
+        std::cout << "3D player start rendering passed\n";
+        return 0;
+    }
     // Optional original-game fixture: exercise entry and subsequent mesh rebuilds.
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) != "--tror-edit"
         && QString::fromLocal8Bit(argv[2]) != "--playtest"

@@ -268,6 +268,24 @@ manifest and thumbnail are each limited to 1 MiB.
 
 ## 3D Mode Editor Controls
 
+**View → Use In-Game Sprite Sizes in 3D** is on by default. It previews the
+standard Duke 3D / Atomic spawn sizes for weapons, ammo, health, inventory,
+enemies, multiplayer starts and selected effects. For example, shotgun pickups
+use 32 × 32 repeats and most enemies use 40 × 40. Ordinary scenery such as
+cacti keeps its map size. Picking follows the displayed size.
+
+Turn this option off to inspect the stored repeats or work with custom CON
+scripts and remapped tiles. The setting persists across sessions. It affects
+only the preview. Property values, saved maps and prefab data stay unchanged.
+The preview does not run game scripts or simulate changes during gameplay.
+
+**View → Show Player Start in 3D** displays a standing player at the map start
+using the configured game archive. The marker faces the starting direction
+and stands on the local floor. It hides within 512 horizontal map units of
+the camera. Use it to judge the size of doors, furniture and rooms. The marker
+is a visual guide only. It cannot be selected and adds no sprite to the map.
+The visibility setting persists between sessions.
+
 Configure a game archive containing ART tiles and PALETTE.DAT (normally
 DUKE3D.GRP) in **Settings → Game Data**. While mouse look is active, left-click a
 highlighted surface or sprite to select it in orange; click it again to deselect.

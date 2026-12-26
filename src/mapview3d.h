@@ -1,5 +1,6 @@
 #pragma once
 #include "mapdocument.h"
+#include "playerstartmarker.h"
 #include <QOpenGLWidget>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -21,6 +22,14 @@ public:
     ~MapView3D() override;
     bool start(const MapDocument &document, const QPointF &pointer, QString &error,
         const std::optional<std::set<MapDocument::SectorId>> &scope = std::nullopt);
+    /** Show or hide the preview-only marker at the map's player start. */
+    void setPlayerStartVisible(bool visible);
+    /** Whether player start visualization is enabled for 3D views. */
+    bool playerStartVisible() const { return m_showPlayerStart; }
+    /** Display stock spawn sizes in 3D. Return false if the renderer could not be rebuilt. */
+    bool setGameSpriteSizes(bool enabled);
+    /** Whether the 3D preview uses in-game sprite sizes instead of stored repeats. */
+    bool gameSpriteSizes() const { return m_gameSpriteSizes; }
     void setTrorPlanesVisible(bool visible);
     bool trorPlanesVisible() const { return m_trorPlanes; }
     /** @brief Return the current camera pose in Build coordinates and degrees for playtesting. */
@@ -106,6 +115,9 @@ private:
     bool m_doubleClickSelectionArmed = false;
     bool m_hover = true;
     bool m_trorPlanes = false;
+    bool m_showPlayerStart = true;
+    bool m_gameSpriteSizes = true;
+    PlayerStartMarker m_playerMarker;
     QWidget *m_crosshair = nullptr;
     MapDocument m_snapshot;
     QString m_archive;

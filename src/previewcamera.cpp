@@ -153,3 +153,27 @@ bool placePlaytestStart(MapDocument &snapshot, const QPointF &position,
     snapshot.setPlayerStartZ(startZ);
     return true;
 }
+
+std::optional<double> playerStartFloor(const MapDocument &document, const MapDocument::PlayerStart &start)
+{
+    // An explicit sector disambiguates stacked rooms, even after a floor moves past the saved Z.
+    const auto rooms = document.sectorsAt(start.position);
+    std::optional<double> result;
+    bool ambiguous = false;
+    for (auto id : rooms) {
+        const auto &sector = document.sectors()[id];
+        const auto floor = surfaceZ(document, sector, start.position, true);
+        const auto ceiling = surfaceZ(document, sector, start.position, false);
+        if (start.sectorId == id || rooms.size() == 1) {
+            if (floor <= ceiling) {
+                return std::nullopt;
+            }
+            return floor;
+        }
+        if (start.z >= ceiling && start.z < floor) {
+            ambiguous = result.has_value();
+            result = floor;
+        }
+    }
+    return ambiguous ? std::nullopt : result;
+}
