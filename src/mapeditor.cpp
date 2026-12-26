@@ -1,3 +1,4 @@
+#include "effectlinks.h"
 #include "playerclearance.h"
 #include "dukescale.h"
 #include "mapeditor.h"
@@ -74,6 +75,24 @@ const QColor hoverColor(80, 210, 255);
 const QColor selectedColor(255, 110, 92);
 const QColor sectorColor(50, 116, 158, 38);
 
+QPainterPath sectorPath(const MapDocument &document, const MapDocument::Sector &sector)
+{
+    QPainterPath path;
+    path.setFillRule(Qt::OddEvenFill);
+    for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
+        const QPointF point = document.vertices()[sector.vertices[i]].position;
+        if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
+            path.moveTo(point);
+        } else {
+            path.lineTo(point);
+        }
+        if (sector.nextWallIndex(i) <= i) {
+            path.closeSubpath();
+        }
+    }
+    return path;
+}
+
 std::optional<MapDocument::SectorId>
 sectorAtPosition(const MapDocument &document, const QPointF &position,
                  const std::optional<std::set<MapDocument::SectorId>> &scope = std::nullopt)
@@ -84,19 +103,7 @@ sectorAtPosition(const MapDocument &document, const QPointF &position,
             continue;
         }
         const auto &sector = document.sectors()[id];
-        QPainterPath path;
-        path.setFillRule(Qt::OddEvenFill);
-        for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
-            const QPointF point = document.vertices()[sector.vertices[i]].position;
-            if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
-                path.moveTo(point);
-            } else {
-                path.lineTo(point);
-            }
-            if (sector.nextWallIndex(i) <= i) {
-                path.closeSubpath();
-            }
-        }
+        const auto path = sectorPath(document, sector);
         if (!path.contains(position)) {
             continue;
         }
@@ -3367,9 +3374,84 @@ void MapEditor::finishTransform(bool cancel)
     reportStatus(cancel ? "Transform cancelled." : "Selection transformed.");
 }
 
+void MapEditor::setEffectConnectionsVisible(bool visible)
+{
+    m_effectConnectionsVisible = visible;
+    viewport()->update();
+}
+
+void MapEditor::paintEffectConnections(QPainter *painter) const
+{
+    EffectLinks::Selection selected;
+    selected.reversed = m_wallSideReversed;
+    for (auto *item : m_scene->selectedItems()) {
+        if (dynamic_cast<SpriteItem *>(item)) {
+            selected.sprites.insert(item->data(spriteIdRole).toULongLong());
+        } else if (dynamic_cast<WallItem *>(item)) {
+            selected.walls.insert(item->data(wallIdRole).toULongLong());
+        } else if (dynamic_cast<SectorItem *>(item)) {
+            selected.sectors.insert(item->data(sectorIdRole).toULongLong());
+        }
+    }
+    if (selected.sprites.empty() && selected.walls.empty() && selected.sectors.empty()) {
+        return;
+    }
+    const auto links = EffectLinks::resolve(m_document, selected, m_hiddenSectors);
+    if (links.empty()) {
+        return;
+    }
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QColor cyan(45, 230, 255);
+    const qreal pixel = 1 / std::abs(transform().m11());
+    auto dashed = cosmeticPen(cyan, 1.5);
+    dashed.setStyle(Qt::DashLine);
+    const auto outline = cosmeticPen(cyan, 2);
+    std::set<size_t> filled;
+    for (const auto &link : links) {
+        for (const auto *end : {&link.from, &link.to}) {
+            if (end->sector && *end->sector < m_document.sectors().size() && filled.insert(*end->sector).second) {
+                painter->fillPath(sectorPath(m_document, m_document.sectors()[*end->sector]), QColor(45, 230, 255, 35));
+            }
+            painter->setPen(outline);
+            painter->setBrush(Qt::NoBrush);
+            if (end->wall) {
+                if (!selected.walls.count(*end->wall)) {
+                    const auto &wall = m_document.walls()[*end->wall];
+                    painter->drawLine(m_document.vertices()[wall.start].position, m_document.vertices()[wall.end].position);
+                }
+            } else {
+                painter->drawEllipse(end->position, 13 * pixel, 13 * pixel);
+            }
+        }
+
+        // Keep arrowheads legible at any zoom and clear of endpoint markers.
+        QLineF line(link.from.position, link.to.position);
+        if (line.length() <= 26 * pixel) {
+            continue;
+        }
+        const auto step = line.unitVector().p2() - line.p1();
+        line.setPoints(line.p1() + step * (13 * pixel), line.p2() - step * (13 * pixel));
+        painter->setPen(dashed);
+        painter->drawLine(line);
+        if (link.directed && line.length() > 8 * pixel) {
+            const auto base = line.p2() - step * (8 * pixel);
+            const auto wing = QPointF(-step.y(), step.x()) * (4 * pixel);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(cyan);
+            painter->drawPolygon(QPolygonF{line.p2(), base + wing, base - wing});
+        }
+    }
+    painter->restore();
+}
+
 void MapEditor::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
+    if (m_effectConnectionsVisible) {
+        paintEffectConnections(painter);
+    }
     if (m_startPress) {
         painter->save();
         painter->translate(snappedPosition(*m_startPress, m_startUnsnapped));
@@ -5672,19 +5754,7 @@ void MapEditor::rebuildScene()
 
     for (std::size_t sectorId = 0; sectorId < m_document.sectors().size(); ++sectorId) {
         const MapDocument::Sector &sector = m_document.sectors()[sectorId];
-        QPainterPath path;
-        path.setFillRule(Qt::OddEvenFill);
-        for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
-            const auto position = m_document.vertices()[sector.vertices[i]].position;
-            if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
-                path.moveTo(position);
-            } else {
-                path.lineTo(position);
-            }
-            if (sector.nextWallIndex(i) <= i) {
-                path.closeSubpath();
-            }
-        }
+        const auto path = sectorPath(m_document, sector);
         auto *item = new SectorItem(path);
         item->setInteractive(m_mode == Mode::Sectors);
         item->setData(sectorIdRole, static_cast<qulonglong>(sectorId));

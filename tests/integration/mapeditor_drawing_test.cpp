@@ -1,3 +1,4 @@
+#include "effectlinks.h"
 #include "gui_test_focus.h"
 #include "gui_test_logging.h"
 #include "editor_fixture.h"
@@ -59,6 +60,84 @@ private slots:
     {
         // Install the minimal platform filter after Qt Test sets up its message handler.
         configureGuiTestPlatform();
+    }
+
+    void testEffectConnections()
+    {
+        auto doc = createSourceRoom();
+        auto add = [&](int tile, int low, int high) {
+            MapDocument::Sprite sprite;
+            sprite.position = {128.0 + 80 * doc.sprites().size(), 256};
+            sprite.texture = tile;
+            sprite.lotag = low;
+            sprite.hitag = high;
+            sprite.sectorId = 0;
+            const auto id = doc.addSprite(sprite.position);
+            doc.setSprite(id, sprite);
+            return id;
+        };
+        const auto trigger = add(146, 39, 0);
+        const auto target = add(2, 42, 0);
+        const auto entrance = add(1, 7, 42);
+        add(1, 7, 42);
+        const auto exit = add(1, 23, 42);
+        add(1, 0, 42);
+        add(1, 1, 42);
+        add(1, 6, 42);
+        add(1, 14, 42);
+        const auto delay = add(1, 10, 42);
+
+        EffectLinks::Selection selected;
+        selected.sprites = {target};
+        const auto links = EffectLinks::resolve(doc, selected);
+        QCOMPARE(links.size(), 1u);
+        QCOMPARE(links.front().from.position, doc.sprites()[trigger].position);
+        QCOMPARE(links.front().to.sector, std::optional<size_t>(0));
+        QVERIFY(links.front().directed);
+        selected.sprites = {delay};
+        QVERIFY(EffectLinks::resolve(doc, selected).empty());
+        selected.sprites = {entrance, exit};
+        const auto teleports = EffectLinks::resolve(doc, selected);
+        QCOMPARE(teleports.size(), 3u);
+        QCOMPARE(std::count_if(teleports.begin(), teleports.end(), [](const auto &link) {
+            return !link.directed;
+        }), 1);
+        selected.sprites.clear();
+        selected.sectors = {0};
+        // The train needs a shared track sector in addition to the matching hitag.
+        QCOMPARE(EffectLinks::resolve(doc, selected).size(), 5u);
+        QVERIFY(doc.addPolyline({{1024, 0}, {2048, 0}, {2048, 1024}, {1024, 1024}}, true));
+        QCOMPARE(EffectLinks::resolve(doc, selected).size(), 6u);
+        QVERIFY(EffectLinks::resolve(doc, selected, {0}).empty());
+
+        auto side = doc.walls()[0].forwardSide;
+        side.texture = 663;
+        side.lotag = 40;
+        doc.setWallSide(0, false, side);
+        selected.sectors.clear();
+        selected.walls = {0};
+        QCOMPARE(EffectLinks::resolve(doc, selected).size(), 1u);
+
+        EditorFixture ui(256);
+        ui.loadRoom(doc, MapEditor::Mode::Sectors);
+        ui.click({512, 768});
+        const auto items = ui.editor.scene()->selectedItems();
+        QCOMPARE(items.size(), 1);
+        auto render = [&]() {
+            QImage image(ui.editor.viewport()->size(), QImage::Format_ARGB32);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            ui.editor.render(&painter);
+            return image;
+        };
+        const auto overlay = render();
+        ui.editor.setEffectConnectionsVisible(false);
+        QVERIFY(overlay != render());
+        QCOMPARE(ui.editor.scene()->selectedItems(), items);
+        ui.editor.scene()->clearSelection();
+        const auto cleared = render();
+        ui.editor.setEffectConnectionsVisible(true);
+        QCOMPARE(render(), cleared);
     }
 
     void testWallExtrusion();

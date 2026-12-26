@@ -1031,6 +1031,10 @@ MainWindow::MainWindow(QWidget *parent)
     spritesAction->setToolTip("Show sprites in 2D; sprites are always visible in Sprites mode");
     editor->addAction(spritesAction);
     connect(spritesAction, &QAction::toggled, editor, &MapEditor::setSpritesVisible);
+    auto *connections = viewMenu->addAction("Show Effect Connections");
+    connections->setCheckable(true);
+    connections->setChecked(true);
+    connect(connections, &QAction::toggled, editor, &MapEditor::setEffectConnectionsVisible);
     auto *toggle3D = viewMenu->addAction("3D Mode");
     toggle3D->setObjectName("toggle3D");
     auto *gameSizes = viewMenu->addAction("Use In-Game Sprite Sizes in 3D");

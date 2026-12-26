@@ -270,6 +270,8 @@ public:
     void setPropertiesCallback(
         std::function<void(std::optional<SelectionProperties>)> callback);
     void setSelectedProperty(Property property, qreal value);
+    /** Show or hide the 2D overlay for effects connected to the selection. */
+    void setEffectConnectionsVisible(bool visible);
     void setSelectedWallSide(bool reversed);
     void setStatusCallback(std::function<void(const QString &)> callback);
     /** @brief Last unsnapped map position, retained while the pointer is over a menu. */
@@ -470,6 +472,8 @@ private:
     bool m_spritesVisible = true;
     int m_gameStartDifficulty = 0;
     bool m_gameStartEnemiesEnabled = true;
+    void paintEffectConnections(QPainter *painter) const;
+    bool m_effectConnectionsVisible = true;
     bool m_wallSideReversed = false;
     SectorFill m_sectorFill = SectorFill::Plain;
     std::function<void(const QString &)> m_statusCallback;

@@ -1,9 +1,15 @@
 #include "effectchannels.h"
+#include "effectlinks.h"
 #include "spritelotags.h"
 
 namespace
 {
 enum class Field { SpriteLow, SpriteHigh, ForwardWall, ReverseWall };
+
+int channelWidth(int tile)
+{
+    return tile >= 146 && tile <= 149 ? 4 : 1;
+}
 
 bool forceField(int tile)
 {
@@ -98,7 +104,7 @@ Analysis analyze(const MapDocument &doc)
             if (tag <= 0 || tag >= 65535) {
                 return;
             }
-            const int width = tile >= 146 && tile <= 149 ? 4 : 1;
+            const int width = channelWidth(tile);
             for (int n = 0; n < width; ++n) {
                 result.uses[tag + n].append(label);
                 if (n) {
@@ -188,3 +194,127 @@ void remap(MapDocument &doc, const Mapping &mapping)
         unknown);
 }
 } // namespace EffectChannels
+
+namespace EffectLinks
+{
+// Duke groups engines and cars by both hitag and the first eligible adjacent track sector.
+static std::optional<size_t> trainTrack(const MapDocument &doc, std::optional<size_t> owner)
+{
+    if (!owner || *owner >= doc.sectors().size()) {
+        return std::nullopt;
+    }
+    for (auto id : doc.sectors()[*owner].walls) {
+        const auto &wall = doc.walls()[id];
+        const auto adjacent = wall.forwardSector == owner ? wall.reverseSector : wall.forwardSector;
+        if (adjacent && adjacent != owner) {
+            const auto &sector = doc.sectors()[*adjacent];
+            if (sector.hitag == 0 && sector.lotag < 3) {
+                return adjacent;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<Link> resolve(const MapDocument &doc, const Selection &selection, const std::set<size_t> &hidden)
+{
+    enum class Domain { Activation, Teleport, Rotation, Train };
+    struct Member {
+        Endpoint point;
+        bool selected;
+        bool source;
+        std::optional<size_t> track;
+    };
+    std::map<std::pair<Domain, int>, std::vector<Member>> groups;
+
+    // Share prefab recognition, but keep unrelated uses of the same number separate.
+    bool unknown = false;
+    visit(doc, [&](int tag, int tile, const QString &, size_t id, Field field) {
+        if (tag <= 0 || tag >= 65535) {
+            return;
+        }
+        Domain domain = Domain::Activation;
+        Member member{};
+        member.source = isSwitchTile(tile) || tile == 3;
+        if (field == Field::ForwardWall || field == Field::ReverseWall) {
+            const auto &wall = doc.walls()[id];
+            const bool reverse = field == Field::ReverseWall;
+            member.selected = selection.walls.count(id) && (!wall.isTwoSided() || reverse == selection.reversed);
+            member.point.wall = id;
+            member.point.position = (doc.vertices()[wall.start].position + doc.vertices()[wall.end].position) / 2;
+            if (hidden.count(*(reverse ? wall.reverseSector : wall.forwardSector))) {
+                return;
+            }
+        } else {
+            const auto &sprite = doc.sprites()[id];
+            auto owner = sprite.sectorId;
+            if (!owner) {
+                const auto sectors = doc.sectorsAt(sprite.position);
+                if (sectors.size() == 1) {
+                    owner = sectors.front();
+                }
+            }
+            if (owner && hidden.count(*owner)) {
+                return;
+            }
+            member.selected = selection.sprites.count(id) ||
+                              (owner && selection.sectors.count(*owner));
+            member.point.position = sprite.position;
+            if (tile == 1 || tile == 2 || tile == 4 || tile == 8) {
+                member.point.sector = owner;
+            }
+            if (tile == 1) {
+                const int type = sprite.lotag;
+                switch (type) {
+                case 7:
+                case 23:
+                    domain = Domain::Teleport;
+                    member.source = type == 7;
+                    break;
+                case 0:
+                case 1:
+                    domain = Domain::Rotation;
+                    member.source = type == 0;
+                    break;
+                case 6:
+                case 14:
+                    domain = Domain::Train;
+                    member.source = type == 6;
+                    member.track = trainTrack(doc, owner);
+                    if (!member.track) {
+                        return;
+                    }
+                    break;
+                default:
+                    return;
+                }
+            }
+        }
+        const int width = channelWidth(tile);
+        for (int n = 0; n < width; ++n) {
+            groups[{domain, tag + n}].push_back(member);
+        }
+    }, unknown);
+
+    // Only expand selected endpoints. Visit a selected pair once, even across sectors.
+    std::vector<Link> links;
+    for (const auto &[key, members] : groups) {
+        for (const auto &a : members) {
+            if (!a.selected) {
+                continue;
+            }
+            for (const auto &b : members) {
+                if (a.track != b.track || (b.selected && &b <= &a)) {
+                    continue;
+                }
+                if (a.source != b.source) {
+                    links.push_back({a.source ? a.point : b.point, a.source ? b.point : a.point, true});
+                } else if (key.first == Domain::Teleport && a.source) {
+                    links.push_back({a.point, b.point, false});
+                }
+            }
+        }
+    }
+    return links;
+}
+} // namespace EffectLinks
