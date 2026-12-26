@@ -1,5 +1,6 @@
 [requires]
 qt/6.11.1
+zlib/[>=1.2.11 <2]
 
 [options]
 qt/*:with_libjpeg=libjpeg
