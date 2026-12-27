@@ -305,7 +305,22 @@ int main(int argc, char **argv)
         QTest::qWait(100);
         require(action->isChecked() && status && status->text().contains("64 units (1.33 Dukes)"),
                 "U shows wall height in both units");
-        require(view->grabFramebuffer() != plain, "Wall ruler draws ticks");
+        const auto overlay = view->grabFramebuffer();
+        require(overlay != plain, "Wall ruler draws ticks");
+
+        // Only the label text adds white pixels. Ticks are gold and the
+        // background boxes alone would also change the framebuffer.
+        int whitePixels = 0;
+        for (int y = 0; y < overlay.height(); ++y) {
+            for (int x = 0; x < overlay.width(); ++x) {
+                const auto pixel = overlay.pixel(x, y);
+                if (qBlue(pixel) > 200 && qRed(pixel) > 200 && qGreen(pixel) > 200
+                    && pixel != plain.pixel(x, y)) {
+                    ++whitePixels;
+                }
+            }
+        }
+        require(whitePixels > 10, "Wall ruler draws visible label text");
         QTest::keyClick(view, Qt::Key_U);
         QTest::qWait(100);
         require(view->grabFramebuffer() == plain && status->text().isEmpty(), "Ruler toggles off cleanly");

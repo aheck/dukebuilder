@@ -373,9 +373,19 @@ void MapView3D::drawDukeRuler(const float *matrix)
         const int w = painter.fontMetrics().horizontalAdvance(text) + 10;
         const QRectF box(p.x() + 14 + w < width() ? p.x() + 14 : p.x() - 14 - w,
                          p.y() - lineHeight / 2, w, lineHeight);
-        painter.fillRect(box, QColor(0, 0, 0, 190));
-        painter.setPen(Qt::white);
-        painter.drawText(box, Qt::AlignCenter, text);
+        // Rasterize the text with Qt's software painter to avoid using the
+        // OpenGL glyph cache in the shared 3D rendering context.
+        const auto scale = devicePixelRatioF();
+        QImage label(QSize(w, lineHeight) * scale, QImage::Format_ARGB32_Premultiplied);
+        label.setDevicePixelRatio(scale);
+        label.fill(QColor(0, 0, 0, 190));
+        {
+            QPainter lettering(&label);
+            lettering.setFont(painter.font());
+            lettering.setPen(Qt::white);
+            lettering.drawText(QRect(0, 0, w, lineHeight), Qt::AlignCenter, text);
+        }
+        painter.drawImage(box.topLeft(), label);
         previous = p;
     }
 }
