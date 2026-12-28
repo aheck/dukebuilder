@@ -2,6 +2,7 @@
 
 #include "mapdocument.h"
 #include "effectchannels.h"
+#include "effectplan.h"
 #include "referenceimage.h"
 #include <QPointer>
 
@@ -176,6 +177,8 @@ public:
     void resetSelectedWallTextureScale();
     void stickSelectedSpriteToWall();
     void alignSelectedSpritesToSurface(bool floor);
+    /** Connect the action to a reusable non-modal effect window with live map previews. */
+    QDialog *createEffectWindow(QWidget *parent, QAction *action);
     void moveSelection();
     /** Return whether the selection is a single-sided wall in Lines and Connect mode. */
     [[nodiscard]] bool canExtrudeSelection() const;
@@ -191,7 +194,7 @@ public:
     bool preparePrefabInsertion(QString &error);
     /** Start grid-snapped placement and reserve automatic channels until commit. */
     void beginFloatingPaste(MapDocument fragment, EffectChannels::Mapping freshChannels = {});
-    std::function<void()> savePrefabRequested;
+    QList<QAction *> sectorContextActions;
     bool hasFloatingPaste() const { return m_floatingPaste.has_value(); }
     void addSprite();
     enum class StartType { DukeMatch = 0, Cooperative = 1 };
@@ -347,6 +350,9 @@ private:
     void startTransform(bool mirror, bool horizontal = false);
     void updateTransformPreview();
     void finishTransform(bool cancel);
+    Effects::Plan m_effectPreview;
+    void applyEffect(MapDocument result, const QString &label);
+    void paintEffectPreview(QPainter *painter) const;
     class Edit;
     class SnapshotCommand;
     Selection selection() const;

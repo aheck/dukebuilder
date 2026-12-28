@@ -1,3 +1,5 @@
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QGraphicsItem>
 #include <cmath>
 #include <QCheckBox>
@@ -883,4 +885,127 @@ void MainWindowTest::testPrefabLibrary()
     library->close();
     QVERIFY(QSettings().value("prefabs/keepOpen").toBool());
     QVERIFY(QFile::remove(item->data(Qt::UserRole).toString()));
+}
+
+void MainWindowTest::testEffectCreation()
+{
+    auto *action = window->findChild<QAction *>("createEffect");
+    auto *dialog = window->findChild<QDialog *>("effectWindow");
+    auto *kind = window->findChild<QComboBox *>("effectKind");
+    auto *apply = window->findChild<QPushButton *>("applyEffect");
+    QVERIFY(action && dialog && kind && apply);
+    const auto original = editor->document();
+    const auto before = editor->undoStack()->index();
+    const auto viewportSize = editor->viewport()->size();
+    action->trigger();
+    QVERIFY(dialog->isVisible() && dialog->isWindow() && !dialog->isModal());
+    QCOMPARE(editor->viewport()->size(), viewportSize);
+    QVERIFY(!apply->isEnabled());
+    QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(512, 512));
+    QVERIFY(!apply->isEnabled()); // No adjacent ceiling for a door.
+    kind->setCurrentText("Light switch");
+    QVERIFY(apply->isEnabled());
+    const auto preview = editor->viewport()->grab().toImage();
+    kind->setCurrentText("Floor lift");
+    QVERIFY(!apply->isEnabled());
+    QVERIFY(preview != editor->viewport()->grab().toImage());
+    kind->setCurrentText("Light switch");
+    QVERIFY(original == editor->document());
+    QTest::keyClick(dialog, Qt::Key_Escape);
+    QVERIFY(!dialog->isVisible());
+    QVERIFY(preview != editor->viewport()->grab().toImage());
+    action->trigger();
+    QVERIFY(apply->isEnabled());
+    dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->click();
+    QVERIFY(!dialog->isVisible());
+    QVERIFY(original == editor->document());
+    QCOMPARE(editor->undoStack()->index(), before);
+
+    QTest::mouseClick(editor->viewport(), Qt::RightButton, Qt::NoModifier, editor->mapFromScene(512, 512));
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    QVERIFY(menu && menu->actions().contains(action));
+    menu->close();
+    action->trigger();
+    QVERIFY(apply->isEnabled());
+    apply->click();
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(editor->undoStack()->index(), before + 1);
+    const auto changed = editor->document();
+    QCOMPARE(changed.sprites().size(), 2u);
+    QCOMPARE(changed.sectors()[0].floorshade, 32);
+    editor->undo();
+    QVERIFY(original == editor->document());
+    editor->redo();
+    QVERIFY(changed == editor->document());
+    action->trigger();
+    QVERIFY(!apply->isEnabled()); // Existing controller blocks a duplicate.
+}
+
+void MainWindowTest::testEffectPlans()
+{
+    using Effects::Kind;
+    MapDocument map;
+    QVERIFY(map.addPolyline({{0,0}, {1024,0}, {1024,1024}, {0,1024}}, true));
+    QVERIFY(map.addPolyline({{1024,0}, {2048,0}, {2048,1024}, {1024,1024}}, true));
+    map.setPlayerStartSector(0);
+    const auto door = Effects::create(map, {1}, {Kind::CeilingDoor});
+    QVERIFY2(door.result, qPrintable(door.description));
+    QCOMPARE(door.result->sectors()[1].lotag, 20);
+    QCOMPARE(door.result->sectors()[1].ceilingz, map.sectors()[1].floorz);
+    QCOMPARE(door.result->sprites().size(), 1u);
+    QCOMPARE(door.result->sprites()[0].lotag, 10);
+    QCOMPARE(door.result->sprites()[0].hitag, 200);
+    QVERIFY(!Effects::create(map, {0}, {Kind::CeilingDoor}).result);
+    QVERIFY(!Effects::create(map, {1}, {Kind::FloorLift}).result);
+    map.setSectorFloorZ(1, 4096);
+    QVERIFY(!Effects::create(map, {1}, {Kind::FloorLift}).result); // Missing return landing.
+    MapDocument shaft = map;
+    QVERIFY(shaft.addPolyline({{2048,0}, {3072,0}, {3072,1024}, {2048,1024}}, true));
+    shaft.setSectorFloorZ(2, 4096);
+    const auto lift = Effects::create(shaft, {1}, {Kind::FloorLift});
+    QVERIFY2(lift.result, qPrintable(lift.description));
+    QCOMPARE(lift.result->sectors()[1].lotag, 17);
+    shaft.setSectorFloorZ(1, 0);
+    const auto down = Effects::create(shaft, {1}, {Kind::FloorLift});
+    QVERIFY(down.result);
+    QCOMPARE(down.result->sectors()[1].lotag, 16);
+
+    // A multiswitch reserves four consecutive channels, including implicit states.
+    auto sprite = map.addSprite({128,128});
+    map.setSpriteTexture(sprite, 146);
+    map.setSpriteLotag(sprite, 1);
+    QVERIFY(!Effects::create(map, {0}, {Kind::Teleporter}).result);
+    const auto pair = Effects::create(map, {0, 1}, {Kind::Teleporter, 0, 90, 270});
+    QVERIFY2(pair.result, qPrintable(pair.description));
+    QCOMPARE(pair.result->sprites().size(), 3u);
+    for (size_t i = 0; i < 2; ++i) {
+        const auto &end = pair.result->sprites()[i + 1];
+        QCOMPARE(end.texture, 1);
+        QCOMPARE(end.lotag, 7);
+        QCOMPARE(end.hitag, 5);
+        QCOMPARE(end.z, map.sectors()[i].floorz);
+        QCOMPARE(end.angle, i == 0 ? 90 : 270);
+        QVERIFY(end.sectorId == i);
+    }
+    Effects::Options light{Kind::LightSwitch};
+    for (auto id : map.sectors()[1].walls) {
+        if (!map.walls()[id].isTwoSided()) {
+            light.switchWall = int(id);
+            break;
+        }
+    }
+    const auto lighting = Effects::create(map, {0, 1}, light);
+    QVERIFY2(lighting.result, qPrintable(lighting.description));
+    const auto &control = lighting.result->sprites()[1];
+    const auto &effector = lighting.result->sprites()[2];
+    QCOMPARE(control.texture, 134);
+    QVERIFY(control.sectorId == 1 && (control.cstat & 16));
+    QCOMPARE(control.lotag, effector.hitag);
+    QCOMPARE(effector.lotag, 12);
+    QVERIFY(effector.sectorId == 0);
+    QCOMPARE(lighting.result->sectors()[1].floorshade, 0);
+    for (const auto *plan : {&door, &lift, &pair, &lighting}) {
+        const auto check = checkMap(*plan->result);
+        QVERIFY2(check.valid, qPrintable(check.message));
+    }
 }

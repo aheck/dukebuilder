@@ -358,7 +358,6 @@ MainWindow::MainWindow(QWidget *parent)
     auto *editMenu = menuBar()->addMenu("&Edit");
     editMenu->setObjectName("editMenu");
     auto *prefabs = new PrefabLibrary(editor, this);
-    editor->savePrefabRequested = [prefabs] { prefabs->saveSelection(); };
     auto *undoAction = editMenu->addAction("Undo");
     undoAction->setObjectName("undoAction");
     auto *redoAction = editMenu->addAction("Redo");
@@ -737,6 +736,17 @@ MainWindow::MainWindow(QWidget *parent)
     updatePlacementActions();
 
     auto *sectorsMenu = menuBar()->addMenu("&Sectors");
+    auto *createEffect = sectorsMenu->addAction("Create Effect…");
+    createEffect->setObjectName("createEffect");
+    editor->sectorContextActions = {savePrefab, createEffect};
+    auto *effectWindow = editor->createEffectWindow(this, createEffect);
+    connect(views, &QStackedWidget::currentChanged, effectWindow, [=] {
+        createEffect->setEnabled(views->currentWidget() == editor);
+        if (!createEffect->isEnabled()) {
+            effectWindow->reject();
+        }
+    });
+    sectorsMenu->addSeparator();
     auto *isolateAction = sectorsMenu->addAction("Toggle sector isolation");
     isolateAction->setShortcut(QKeySequence(Qt::Key_I));
     isolateAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);

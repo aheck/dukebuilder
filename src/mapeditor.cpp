@@ -75,24 +75,6 @@ const QColor hoverColor(80, 210, 255);
 const QColor selectedColor(255, 110, 92);
 const QColor sectorColor(50, 116, 158, 38);
 
-QPainterPath sectorPath(const MapDocument &document, const MapDocument::Sector &sector)
-{
-    QPainterPath path;
-    path.setFillRule(Qt::OddEvenFill);
-    for (std::size_t i = 0; i < sector.vertices.size(); ++i) {
-        const QPointF point = document.vertices()[sector.vertices[i]].position;
-        if (i == 0 || std::find(sector.loopStarts.begin(), sector.loopStarts.end(), i) != sector.loopStarts.end()) {
-            path.moveTo(point);
-        } else {
-            path.lineTo(point);
-        }
-        if (sector.nextWallIndex(i) <= i) {
-            path.closeSubpath();
-        }
-    }
-    return path;
-}
-
 std::optional<MapDocument::SectorId>
 sectorAtPosition(const MapDocument &document, const QPointF &position,
                  const std::optional<std::set<MapDocument::SectorId>> &scope = std::nullopt)
@@ -102,8 +84,7 @@ sectorAtPosition(const MapDocument &document, const QPointF &position,
         if (scope && !scope->count(id)) {
             continue;
         }
-        const auto &sector = document.sectors()[id];
-        const auto path = sectorPath(document, sector);
+        const auto path = document.sectorPath(id);
         if (!path.contains(position)) {
             continue;
         }
@@ -1229,6 +1210,8 @@ MapEditor::~MapEditor()
 {
     // Scene teardown changes selection after the properties dock may be gone.
     disconnect(m_scene, nullptr, this, nullptr);
+    // Clearing the stack during destruction can refresh an open effect preview after selection teardown.
+    disconnect(&m_undoStack, nullptr, this, nullptr);
     m_propertiesCallback = {};
 }
 
@@ -3412,7 +3395,7 @@ void MapEditor::paintEffectConnections(QPainter *painter) const
     for (const auto &link : links) {
         for (const auto *end : {&link.from, &link.to}) {
             if (end->sector && *end->sector < m_document.sectors().size() && filled.insert(*end->sector).second) {
-                painter->fillPath(sectorPath(m_document, m_document.sectors()[*end->sector]), QColor(45, 230, 255, 35));
+                painter->fillPath(m_document.sectorPath(*end->sector), QColor(45, 230, 255, 35));
             }
             painter->setPen(outline);
             painter->setBrush(Qt::NoBrush);
@@ -3446,9 +3429,59 @@ void MapEditor::paintEffectConnections(QPainter *painter) const
     painter->restore();
 }
 
+void MapEditor::applyEffect(MapDocument result, const QString &label)
+{
+    Edit edit(this, label);
+    restore({std::move(result), selection(), m_referenceImage});
+}
+
+void MapEditor::paintEffectPreview(QPainter *painter) const
+{
+    if (!m_effectPreview.result) {
+        return;
+    }
+    const auto &map = *m_effectPreview.result;
+    painter->save();
+    const QColor green(94, 255, 158);
+    auto pen = cosmeticPen(green, 2);
+    pen.setStyle(Qt::DashLine);
+    painter->setPen(pen);
+    painter->setBrush(QColor(94, 255, 158, 42));
+    for (auto id : m_effectPreview.sectors) {
+        painter->drawPath(map.sectorPath(id));
+    }
+    const auto &sprites = map.sprites();
+    const auto first = m_effectPreview.firstSprite;
+    if (sprites.size() == first + 2) {
+        painter->drawLine(sprites[first].position, sprites.back().position);
+    }
+    for (size_t i = first; i < sprites.size(); ++i) {
+        const auto &sprite = sprites[i];
+        painter->save();
+        painter->translate(sprite.position);
+        painter->scale(1 / transform().m11(), 1 / transform().m22());
+        painter->setPen(cosmeticPen(green, 2));
+        painter->setBrush(QColor(10, 40, 30, 210));
+        painter->drawEllipse(QPointF(), 7, 7);
+        const QString label = sprite.texture == 1 ? QString("SE %1").arg(sprite.lotag) : "Switch";
+        const QRect box(10, -26, painter->fontMetrics().horizontalAdvance(label) + 10, 22);
+        painter->fillRect(box, QColor(0, 0, 0, 210));
+        painter->drawText(box, Qt::AlignCenter, label);
+        if (sprite.texture == 134 || sprite.lotag == 7) {
+            painter->rotate(sprite.angle);
+            painter->drawLine(7, 0, 21, 0);
+            painter->drawLine(21, 0, 16, -4);
+            painter->drawLine(21, 0, 16, 4);
+        }
+        painter->restore();
+    }
+    painter->restore();
+}
+
 void MapEditor::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
+    paintEffectPreview(painter);
     if (m_effectConnectionsVisible) {
         paintEffectConnections(painter);
     }
@@ -4697,12 +4730,12 @@ void MapEditor::mouseReleaseEvent(QMouseEvent *event)
 
     if (event->button() == Qt::RightButton && m_draggingVertices) {
         // Preserve right-drag movement. A stationary click opens sector actions.
-        if (!m_draggedSectors.empty() && savePrefabRequested
+        if (!m_draggedSectors.empty() && !sectorContextActions.isEmpty()
             && event->position().toPoint() == mapFromScene(m_vertexDragStart)
             && m_vertexDragDocument == m_document) {
             auto *menu = new QMenu(this);
             menu->setAttribute(Qt::WA_DeleteOnClose);
-            menu->addAction("Save as Prefab…", this, savePrefabRequested);
+            menu->addActions(sectorContextActions);
             menu->popup(event->globalPosition().toPoint());
         }
         m_draggingVertices = false;
@@ -5753,8 +5786,7 @@ void MapEditor::rebuildScene()
     m_previewLengthItem = nullptr;
 
     for (std::size_t sectorId = 0; sectorId < m_document.sectors().size(); ++sectorId) {
-        const MapDocument::Sector &sector = m_document.sectors()[sectorId];
-        const auto path = sectorPath(m_document, sector);
+        const auto path = m_document.sectorPath(sectorId);
         auto *item = new SectorItem(path);
         item->setInteractive(m_mode == Mode::Sectors);
         item->setData(sectorIdRole, static_cast<qulonglong>(sectorId));

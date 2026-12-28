@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+class QPainterPath;
+
 class MapDocument
 {
 public:
@@ -159,6 +161,9 @@ public:
     bool extrudeWall(WallId id, QPointF offset, const QRectF &bounds,
                      const std::optional<std::set<SectorId>> &editable,
                      std::optional<WallId> &outer, QString &error);
+
+    /** Return the sector footprint with imported holes excluded. */
+    [[nodiscard]] QPainterPath sectorPath(SectorId id) const;
 
     // Include boundaries; coincident but independent sectors remain separate candidates.
     [[nodiscard]] std::vector<SectorId> sectorsAt(const QPointF &position) const;

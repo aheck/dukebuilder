@@ -240,6 +240,27 @@ existing directory for a release, set `meson configure build-release
 --buildtype=release -Db_sanitize=none` and rebuild. Switching only `--buildtype`
 does not clear an explicitly enabled sanitizer.
 
+## Creating effects
+
+In Sectors mode (**S**), select geometry and choose **Sectors → Create Effect…**
+or right-click a selected sector and choose **Create Effect…**. Change the
+selection or settings with the window open. Green outlines show the affected
+rooms, markers show new sprites, and dashed lines connect linked sprites.
+Inspect the changes, then choose **Apply** to commit one undoable edit.
+Press **Esc**, choose **Cancel**, or close the window to discard the preview.
+
+| Effect | Selection and settings |
+| --- | --- |
+| Ceiling door | Select an empty door sector adjoining a higher ceiling. The ceiling closes against the floor. Set the auto-close delay in ticks or choose Off for manual operation. |
+| Floor lift | Select a platform adjoining two flat landing heights. Start its floor level with either landing so it can return. |
+| Two-way teleporter | Select two sectors. The window places a floor-level effector in each. Set each exit’s facing angle independently. |
+| Light switch | Select the room to light. Optionally Shift-click a second room to host the switch. Choose a solid wall and an off shade. The helper replaces the room's floor, ceiling and wall shades and uses the original floor shade for the on state. |
+
+These helpers target flat, untagged sectors outside TROR. The window explains
+why a selection cannot be used. Teleporters and switches receive unused channels
+across the whole map. The results are ordinary Duke tags and sprites that you
+can edit in Properties. Use **F9** to test gameplay.
+
 ## Prefab library
 
 Open **Tools → Prefab Library…** (**Ctrl+Shift+P**) and select **Built-in** to see the seven

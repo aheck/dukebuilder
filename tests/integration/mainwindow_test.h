@@ -22,6 +22,8 @@ private slots:
     void init();
     void cleanup();
     void testStartingPoints();
+    void testEffectCreation();
+    void testEffectPlans();
     void testMultiplayerValidation();
     void testExtrudeWallFromMenu();
     void testHeightGradients();

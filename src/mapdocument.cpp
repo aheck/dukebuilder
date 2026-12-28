@@ -394,6 +394,11 @@ MapDocument::VertexId MapDocument::findOrAddVertex(const QPointF &position)
     return m_vertices.size() - 1;
 }
 
+QPainterPath MapDocument::sectorPath(SectorId id) const
+{
+    return sectorShape(*this, m_sectors.at(id));
+}
+
 std::vector<MapDocument::SectorId> MapDocument::sectorsAt(const QPointF &position) const
 {
     std::vector<SectorId> result;
