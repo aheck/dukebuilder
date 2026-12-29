@@ -341,7 +341,14 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *referenceAction = fileMenu->addAction("Reference Image…");
     referenceAction->setObjectName("referenceImageAction");
-    connect(referenceAction, &QAction::triggered, editor, &MapEditor::showReferenceImageControls);
+    connect(referenceAction, &QAction::triggered, editor, [this, editor] {
+        const auto path = QFileDialog::getOpenFileName(this, "Load reference image", {},
+                                                       "Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)");
+        QString error;
+        if (!path.isEmpty() && !editor->loadReferenceImage(path, error)) {
+            QMessageBox::warning(this, "Reference image", error);
+        }
+    });
     connect(views, &QStackedWidget::currentChanged, editor, [=] {
         referenceAction->setEnabled(views->currentWidget() == editor);
     });
@@ -379,6 +386,12 @@ MainWindow::MainWindow(QWidget *parent)
     connect(redoAction, &QAction::triggered, this, [editor] { if (editor->isVisible()) editor->setFocus(); editor->redo(); });
     updateHistory();
     editMenu->addSeparator();
+    auto *selectReference = editMenu->addAction("Select Reference Image");
+    selectReference->setObjectName("selectReferenceImageAction");
+    connect(selectReference, &QAction::triggered, editor, &MapEditor::selectReferenceImage);
+    connect(editMenu, &QMenu::aboutToShow, editor, [=] {
+        selectReference->setEnabled(views->currentWidget() == editor && editor->referenceImage().has_value());
+    });
     auto *moveAction = editMenu->addAction(toolbarIcon(ToolbarSymbol::Move), "Move selection");
     moveAction->setObjectName("moveAction");
     moveAction->setShortcut(QKeySequence(Qt::Key_M));

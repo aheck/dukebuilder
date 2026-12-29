@@ -12,9 +12,7 @@
 #include <QLabel>
 #include <QHBoxLayout>
 #include "mapsave.h"
-#include <QFileDialog>
 #include <QImageReader>
-#include <QCheckBox>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QFileInfo>
@@ -937,8 +935,7 @@ void MapEditor::finishPendingEdit()
         clearAxisConstraint();
     }
     finishReferenceGesture(false);
-    m_referenceCalibrating = false;
-    m_referenceCalibrationStart.reset();
+    m_referenceSelected = false;
     finishTransform(true);
     cancelStartPlacement();
     m_addingSprite = false;
@@ -1108,6 +1105,10 @@ MapEditor::MapEditor(QWidget *parent) : QGraphicsView(parent), m_scene(new MapSc
         painter->restore();
     };
     connect(m_scene, &QGraphicsScene::selectionChanged, this, [this] {
+        if (m_referenceSelected && !m_scene->selectedItems().isEmpty()) {
+            m_referenceSelected = false;
+            viewport()->update();
+        }
         if (m_floatingPasteItem && !m_floatingPasteItem->isSelected()) {
             // Defer destruction until Qt has finished changing the scene selection.
             QTimer::singleShot(0, this, [this] {
@@ -5069,7 +5070,7 @@ bool MapEditor::canExtrudeSelection() const
 void MapEditor::startExtrusion()
 {
     if (m_extrusion || m_mouseEdit || m_panning || m_transformGesture || m_floatingPaste
-        || m_referenceGesture || m_referenceCalibrating || !m_drawingPoints.empty()) {
+        || m_referenceGesture || !m_drawingPoints.empty()) {
         return;
     }
     if (!canExtrudeSelection()) {
@@ -5167,14 +5168,23 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
-    if (m_referenceGesture || m_referenceCalibrating) {
+    if (m_referenceGesture) {
         if (event->key() == Qt::Key_Escape) {
             finishReferenceGesture(true);
-            m_referenceCalibrating = false;
-            m_referenceCalibrationStart.reset();
             viewport()->update();
             reportStatus("Reference-image edit cancelled.");
         }
+        event->accept();
+        return;
+    }
+    if (m_referenceSelected && (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Escape)) {
+        m_referenceSelected = false;
+        if (event->key() == Qt::Key_Delete) {
+            Edit edit(this, "Remove reference image");
+            m_referenceImage.reset();
+            referenceImageUpdated();
+        }
+        viewport()->update();
         event->accept();
         return;
     }
@@ -5486,11 +5496,7 @@ void MapEditor::keyReleaseEvent(QKeyEvent *event)
 void MapEditor::hideEvent(QHideEvent *event)
 {
     finishReferenceGesture(true);
-    m_referenceCalibrating = false;
-    m_referenceCalibrationStart.reset();
-    if (m_referenceDialog) {
-        m_referenceDialog->hide();
-    }
+    m_referenceSelected = false;
     finishTransform(true);
     QGraphicsView::hideEvent(event);
 }
@@ -5946,7 +5952,7 @@ void MapEditor::reportStatus(const QString &message) const
 }
 
 namespace {
-const QPointF referenceCorners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+const QPointF referenceHandles[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0.5, 0}, {1, 0.5}, {0.5, 1}, {0, 0.5}};
 constexpr qreal maxReferenceSize = 262144;
 
 QImage readReferencePixels(const QString &filename, QString &error)
@@ -5975,9 +5981,7 @@ QJsonObject ReferenceImage::metadata(const QString &directory) const
             {"height", size.height()},
             {"rotation", rotation},
             {"opacity", opacity},
-            {"visible", visible},
-            {"locked", locked},
-            {"keepAspect", keepAspect}};
+            {"visible", visible}};
 }
 
 bool ReferenceImage::fromMetadata(const QJsonObject &json, const QString &directory, ReferenceImage &result,
@@ -6002,8 +6006,6 @@ bool ReferenceImage::fromMetadata(const QJsonObject &json, const QString &direct
     value.rotation = json["rotation"].toDouble();
     value.opacity = json["opacity"].toDouble();
     value.visible = json["visible"].toBool(true);
-    value.locked = json["locked"].toBool(true);
-    value.keepAspect = json["keepAspect"].toBool(true);
     if (std::abs(value.position.x()) > sceneExtent || std::abs(value.position.y()) > sceneExtent
         || value.size.width() < 1 || value.size.height() < 1 || value.size.width() > maxReferenceSize
         || value.size.height() > maxReferenceSize || std::abs(value.rotation) > 360 || value.opacity < 0
@@ -6021,14 +6023,10 @@ bool ReferenceImage::fromMetadata(const QJsonObject &json, const QString &direct
 void MapEditor::referenceImageUpdated()
 {
     if (!m_referenceImage) {
-        m_referenceCalibrating = false;
-        m_referenceCalibrationStart.reset();
+        m_referenceSelected = false;
     }
     m_scene->invalidate(m_scene->sceneRect(), QGraphicsScene::BackgroundLayer);
     viewport()->update();
-    if (m_refreshReferenceControls) {
-        m_refreshReferenceControls();
-    }
 }
 
 QJsonObject MapEditor::referenceImageMetadata() const
@@ -6059,20 +6057,34 @@ bool MapEditor::loadReferenceImage(const QString &filename, QString &error)
     if (image.isNull()) {
         return false;
     }
+    if (!m_drawingPoints.empty() || m_floatingPaste) {
+        error = "Finish drawing or placing geometry before loading an image.";
+        return false;
+    }
     finishPendingEdit();
     Edit edit(this, "Load reference image");
-    ReferenceImage reference = m_referenceImage.value_or(ReferenceImage{});
-    reference.filename = QFileInfo(filename).absoluteFilePath();
-    reference.image = image;
-    if (!m_referenceImage) {
-        reference.size = QSizeF(image.size());
-        const auto center = mapToScene(viewport()->rect().center());
-        reference.position = center - QPointF(reference.size.width() / 2, reference.size.height() / 2);
+    ReferenceImage reference;
+    if (m_referenceImage && m_referenceImage->image.isNull()) {
+        // Relinking a missing file keeps its alignment with the map.
+        reference = *m_referenceImage;
+        reference.visible = true;
+    } else {
+        const auto view = mapToScene(viewport()->rect()).boundingRect();
+        const auto bounds = (view.size() * 0.8).boundedTo(QSizeF(maxReferenceSize, maxReferenceSize));
+        reference.size = QSizeF(image.size()).scaled(bounds, Qt::KeepAspectRatio);
+        if (reference.size.width() < 1 || reference.size.height() < 1) {
+            error = "Image dimensions are too narrow for the current view.";
+            return false;
+        }
+        reference.position = view.center() - QPointF(reference.size.width(), reference.size.height()) / 2;
         reference.position.setX(std::clamp(reference.position.x(), -sceneExtent, sceneExtent));
         reference.position.setY(std::clamp(reference.position.y(), -sceneExtent, sceneExtent));
     }
+    reference.filename = QFileInfo(filename).absoluteFilePath();
+    reference.image = image;
     m_referenceImage = std::move(reference);
     referenceImageUpdated();
+    selectReferenceImage();
     return true;
 }
 
@@ -6098,8 +6110,7 @@ bool MapEditor::saveReferenceImage(const QString &mapFilename, QString &error) c
 void MapEditor::readReferenceImage(const QString &mapFilename)
 {
     m_referenceImage.reset();
-    m_referenceCalibrating = false;
-    m_referenceCalibrationStart.reset();
+    m_referenceSelected = false;
     QFile file(mapFilename + ".dukebuilder.json");
     QString error;
     if (file.exists()) {
@@ -6132,284 +6143,88 @@ void MapEditor::readReferenceImage(const QString &mapFilename)
     }
 }
 
-void MapEditor::showReferenceImageControls()
+void MapEditor::selectReferenceImage()
 {
-    if (m_referenceDialog) {
-        m_referenceDialog->show();
-        m_referenceDialog->raise();
-        m_referenceDialog->activateWindow();
+    if (!m_referenceImage || !m_drawingPoints.empty() || m_floatingPaste) {
         return;
     }
-    auto *dialog = new QDialog(this);
-    dialog->setObjectName("referenceImageDialog");
-    dialog->setWindowTitle("Reference image");
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    m_referenceDialog = dialog;
-    auto *layout = new QFormLayout(dialog);
-    auto *filename = new QLabel(dialog);
-    filename->setWordWrap(true);
-    filename->setTextFormat(Qt::PlainText);
-    layout->addRow(filename);
-    auto *load = new QPushButton("Load PNG / JPEG…", dialog);
-    load->setObjectName("loadReferenceImage");
-    layout->addRow(load);
-    const auto number = [&](const char *name, const QString &label, qreal low, qreal high) {
-        auto *box = new QDoubleSpinBox(dialog);
-        box->setObjectName(name);
-        box->setRange(low, high);
-        box->setDecimals(3);
-        box->setKeyboardTracking(false);
-        layout->addRow(label, box);
-        return box;
-    };
-    auto *x = number("referenceX", "X (map units)", -sceneExtent, sceneExtent);
-    auto *y = number("referenceY", "Y (map units)", -sceneExtent, sceneExtent);
-    auto *width = number("referenceWidth", "Width (map units)", 1, maxReferenceSize);
-    auto *height = number("referenceHeight", "Height (map units)", 1, maxReferenceSize);
-    auto *rotation = number("referenceRotation", "Rotation (degrees)", -360, 360);
-    auto *opacity = number("referenceOpacity", "Opacity (%)", 0, 100);
-    opacity->setDecimals(0);
-    const auto check = [&](const char *name, const QString &label) {
-        auto *box = new QCheckBox(label, dialog);
-        box->setObjectName(name);
-        layout->addRow(box);
-        return box;
-    };
-    auto *aspect = check("referenceAspect", "Preserve aspect ratio");
-    auto *visible = check("referenceVisible", "Show image");
-    auto *locked = check("referenceLocked", "Lock image for tracing");
-    auto *calibrate = new QPushButton("Calibrate scale using two points…", dialog);
-    calibrate->setObjectName("calibrateReferenceImage");
-    layout->addRow(calibrate);
-    auto *remove = new QPushButton("Remove image", dialog);
-    remove->setObjectName("removeReferenceImage");
-    layout->addRow(remove);
-    auto *hint = new QLabel(
-        "Unlock to drag the image or its corner handles in the map. Lock it to draw walls on top. Alt disables move snapping. Escape cancels a drag or calibration.\n\nThe source image stays external; placement is saved beside the map.",
-        dialog);
-    hint->setWordWrap(true);
-    layout->addRow(hint);
-    auto *close = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
-    layout->addRow(close);
-    connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::close);
-    const QPointer<QDialog> guard(dialog);
-    m_refreshReferenceControls = [=] {
-        if (!guard) {
-            return;
-        }
-        const bool present = m_referenceImage.has_value();
-        filename->setText(
-            present
-                ? m_referenceImage->filename
-                      + (m_referenceImage->image.isNull() ? "\nImage unavailable. Reload the file to display it." : "")
-                : "No reference image loaded.");
-        for (auto *box : {x, y, width, height, rotation, opacity}) {
-            box->setEnabled(present);
-        }
-        for (auto *box : {aspect, visible, locked}) {
-            box->setEnabled(present);
-        }
-        calibrate->setEnabled(present && !m_referenceImage->image.isNull());
-        remove->setEnabled(present);
-        if (!present) {
-            return;
-        }
-        const auto &r = *m_referenceImage;
-        const qreal values[] = {r.position.x(),  r.position.y(), r.size.width(),
-                                r.size.height(), r.rotation,     r.opacity * 100};
-        int index = 0;
-        for (auto *box : {x, y, width, height, rotation, opacity}) {
-            const QSignalBlocker blocker(box);
-            box->setValue(values[index++]);
-        }
-        {
-            const QSignalBlocker blocker(aspect);
-            aspect->setChecked(r.keepAspect);
-        }
-        {
-            const QSignalBlocker blocker(visible);
-            visible->setChecked(r.visible);
-        }
-        {
-            const QSignalBlocker blocker(locked);
-            locked->setChecked(r.locked);
-        }
-    };
-    connect(load, &QPushButton::clicked, dialog, [this, dialog] {
-        const auto path = QFileDialog::getOpenFileName(dialog, "Load reference image", {},
-                                                       "Images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)");
-        if (path.isEmpty()) {
-            return;
-        }
-        QString error;
-        if (!loadReferenceImage(path, error)) {
-            QMessageBox::warning(dialog, "Reference image", error);
-        }
-    });
-    for (auto *box : {x, y, width, height, rotation, opacity}) {
-        connect(box, &QDoubleSpinBox::valueChanged, dialog, [=](double) {
-            if (!m_referenceImage) {
-                return;
-            }
-            Edit edit(this, "Change reference image");
-            auto &r = *m_referenceImage;
-            const qreal ratio = r.size.width() / r.size.height();
-            qreal w = width->value(), h = height->value();
-            if (r.keepAspect && box == width) {
-                h = w / ratio;
-            }
-            if (r.keepAspect && box == height) {
-                w = h * ratio;
-            }
-            if (w < 1 || h < 1 || w > maxReferenceSize || h > maxReferenceSize) {
-                referenceImageUpdated();
-                return;
-            }
-            r.position = {x->value(), y->value()};
-            r.size = {w, h};
-            r.rotation = rotation->value();
-            r.opacity = opacity->value() / 100;
-            referenceImageUpdated();
-        });
+    finishPendingEdit();
+    if (m_mode == Mode::Draw) {
+        setMode(Mode::Vertices);
     }
-    for (auto *box : {aspect, visible, locked}) {
-        connect(box, &QCheckBox::toggled, dialog, [=](bool) {
-            if (!m_referenceImage) {
-                return;
-            }
-            Edit edit(this, "Change reference image");
-            m_referenceImage->keepAspect = aspect->isChecked();
-            m_referenceImage->visible = visible->isChecked();
-            m_referenceImage->locked = locked->isChecked();
-            referenceImageUpdated();
-        });
-    }
-    connect(remove, &QPushButton::clicked, dialog, [this] {
-        Edit edit(this, "Remove reference image");
-        m_referenceImage.reset();
-        referenceImageUpdated();
-    });
-    connect(calibrate, &QPushButton::clicked, dialog, [this] {
-        if (!m_drawingPoints.empty() || m_floatingPaste) {
-            reportStatus("Finish drawing or placing geometry before calibrating the image.");
-            return;
-        }
-        finishPendingEdit();
-        m_referenceCalibrating = true;
-        m_referenceCalibrationStart.reset();
-        if (m_referenceImage && !m_referenceImage->visible) {
-            Edit edit(this, "Show reference image");
-            m_referenceImage->visible = true;
-            referenceImageUpdated();
-        }
-        setFocus();
-        reportStatus(
-            "Calibration: click two points on the image, then enter their distance in map units. Escape cancels.");
-    });
-    m_refreshReferenceControls();
-    dialog->show();
+    m_scene->clearSelection();
+    m_referenceSelected = true;
+    setFocus();
+    viewport()->update();
+    reportStatus("Reference image selected. Drag to move, drag edges to resize, or press Delete to remove.");
 }
 
 void MapEditor::paintReferenceHandles(QPainter *painter)
 {
-    if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) {
+    if (!m_referenceSelected || !m_referenceImage) {
         return;
     }
     painter->save();
     painter->setPen(cosmeticPen(QColor(255, 210, 80), 1.5));
     const auto transform = m_referenceImage->transform();
-    if (!m_referenceImage->locked) {
-        QPolygonF polygon;
-        for (const auto &corner : referenceCorners) {
-            polygon << transform.map(corner);
-        }
-        painter->drawPolygon(polygon);
-        const qreal handle = 5 / std::abs(this->transform().m11());
-        painter->setBrush(QColor(255, 210, 80));
-        for (const auto &point : polygon) {
-            painter->drawRect(QRectF(point - QPointF(handle, handle), QSizeF(handle * 2, handle * 2)));
-        }
-    }
-    if (m_referenceCalibrationStart) {
-        const auto point = *m_referenceCalibrationStart;
-        const qreal radius = 8 / std::abs(this->transform().m11());
-        painter->drawLine(point - QPointF(radius, 0), point + QPointF(radius, 0));
-        painter->drawLine(point - QPointF(0, radius), point + QPointF(0, radius));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawPolygon(transform.map(QPolygonF(QRectF(0, 0, 1, 1))));
+    const qreal radius = 5 / std::abs(this->transform().m11());
+    painter->setBrush(QColor(255, 210, 80));
+    for (const auto &handle : referenceHandles) {
+        const auto point = transform.map(handle);
+        painter->drawRect(QRectF(point - QPointF(radius, radius), QSizeF(radius * 2, radius * 2)));
     }
     painter->restore();
 }
 
 bool MapEditor::referenceMousePress(QMouseEvent *event)
 {
-    if (event->button() != Qt::LeftButton || m_spaceHeld || m_panning) {
+    if (!m_referenceImage || event->button() != Qt::LeftButton || m_spaceHeld || m_panning
+        || m_mode == Mode::Draw || m_transformGesture || m_keyboardMove || m_floatingPaste
+        || m_extrusion || m_addingSprite || m_startType || m_mouseEdit) {
         return false;
     }
-    if (!m_referenceImage || !m_referenceImage->visible || m_referenceImage->image.isNull()) {
-        return false;
+
+    const bool selected = m_referenceSelected;
+    m_referenceSelected = false;
+    if (selected) {
+        viewport()->update();
     }
+    // Leave ordinary geometry picks and extended selections to the active tool.
+    if (!event->modifiers().testFlag(Qt::AltModifier)) {
+        if (event->modifiers() != Qt::NoModifier || !m_referenceImage->visible || m_referenceImage->image.isNull()) {
+            return false;
+        }
+        for (auto *item : items(event->position().toPoint())) {
+            if (item->isEnabled() && item->flags().testFlag(QGraphicsItem::ItemIsSelectable)) {
+                return false;
+            }
+        }
+    }
+
+    // Test the entire edge in screen pixels, including rotated legacy images.
     const auto point = mapToScene(event->position().toPoint());
-    if (m_referenceCalibrating) {
-        if (!QRectF(0, 0, 1, 1).contains(m_referenceImage->transform().inverted().map(point))) {
-            reportStatus("Choose a calibration point on the image.");
-            event->accept();
-            return true;
-        }
-        if (!m_referenceCalibrationStart) {
-            m_referenceCalibrationStart = point;
-            viewport()->update();
-        } else {
-            const auto anchor = *m_referenceCalibrationStart;
-            const auto distance = QLineF(anchor, point).length();
-            if (distance < 0.001) {
-                reportStatus("Choose two distinct calibration points.");
-                event->accept();
-                return true;
-            }
-            m_referenceCalibrating = false;
-            m_referenceCalibrationStart.reset();
-            bool ok = false;
-            const auto desired =
-                QInputDialog::getDouble(this, "Calibrate reference image", "Distance between the points (map units)",
-                                        distance, 1, maxReferenceSize, 3, &ok);
-            if (ok) {
-                const auto ratio = desired / distance;
-                const auto size = m_referenceImage->size * ratio;
-                const auto position = anchor + (m_referenceImage->position - anchor) * ratio;
-                if (size.width() < 1 || size.height() < 1 || size.width() > maxReferenceSize
-                    || size.height() > maxReferenceSize || std::abs(position.x()) > sceneExtent
-                    || std::abs(position.y()) > sceneExtent) {
-                    reportStatus("Calibrated image would exceed the supported size or position range.");
-                } else {
-                    Edit edit(this, "Calibrate reference image");
-                    m_referenceImage->size = size;
-                    m_referenceImage->position = position;
-                    referenceImageUpdated();
-                }
-            }
-            viewport()->update();
-        }
-        event->accept();
-        return true;
-    }
-    if (m_referenceImage->locked || m_transformGesture || m_keyboardMove || m_floatingPaste
-        || !m_drawingPoints.empty()) {
+    const auto local = m_referenceImage->transform().inverted().map(point);
+    const auto size = m_referenceImage->size * std::abs(transform().m11());
+    const qreal dx = 9 / size.width();
+    const qreal dy = 9 / size.height();
+    if (!QRectF(0, 0, 1, 1).adjusted(-dx, -dy, dx, dy).contains(local)) {
         return false;
     }
-    const auto transform = m_referenceImage->transform();
-    int corner = -1;
-    for (int i = 0; i < 4; ++i) {
-        if (QLineF(QPointF(event->position()), QPointF(mapFromScene(transform.map(referenceCorners[i])))).length()
-            <= 9) {
-            corner = i;
+    const auto edge = [](qreal coordinate, qreal tolerance) {
+        if (std::min(coordinate, 1 - coordinate) <= tolerance) {
+            return coordinate < 0.5 ? 0.0 : 1.0;
         }
+        return 0.5;
+    };
+    const QPointF handle(edge(local.x(), dx), edge(local.y(), dy));
+    const bool resize = handle != QPointF(0.5, 0.5);
+    selectReferenceImage();
+    if (resize || selected || event->modifiers().testFlag(Qt::AltModifier)) {
+        beginEdit(resize ? "Resize reference image" : "Move reference image");
+        m_referenceGesture = ReferenceGesture{*m_referenceImage, point, resize ? std::optional(handle) : std::nullopt};
     }
-    if (corner < 0 && !QRectF(0, 0, 1, 1).contains(transform.inverted().map(point))) {
-        return false;
-    }
-    setFocus(Qt::MouseFocusReason);
-    finishPendingEdit();
-    beginEdit(corner < 0 ? "Move reference image" : "Resize reference image");
-    m_referenceGesture = ReferenceGesture{*m_referenceImage, point, corner};
     event->accept();
     return true;
 }
@@ -6423,31 +6238,26 @@ bool MapEditor::referenceMouseMove(QMouseEvent *event)
     auto reference = g.before;
     const auto point = mapToScene(event->position().toPoint());
     if (point == g.start) {
+        m_referenceImage = g.before;
+        referenceImageUpdated();
         event->accept();
         return true;
     }
-    if (g.corner < 0) {
+    if (!g.handle) {
         reference.position += point - g.start;
         if (!event->modifiers().testFlag(Qt::AltModifier)) {
             reference.position = m_scene->snapToGrid(reference.position);
         }
     } else {
-        const auto corner = referenceCorners[g.corner];
-        const auto opposite = referenceCorners[(g.corner + 2) % 4];
+        // Project the drag onto the handle axis, fixing the opposite corner or edge midpoint.
+        const auto opposite = QPointF(1, 1) - *g.handle;
         const auto anchor = g.before.transform().map(opposite);
-        QTransform rotation;
-        rotation.rotate(g.before.rotation);
-        const auto handlePoint = g.before.transform().map(corner) + point - g.start;
-        const auto delta = rotation.inverted().map(handlePoint - anchor);
-        qreal width = std::max(1.0, delta.x() * (corner.x() - opposite.x()));
-        qreal height = std::max(1.0, delta.y() * (corner.y() - opposite.y()));
-        if (reference.keepAspect) {
-            const auto scale = std::max(width / g.before.size.width(), height / g.before.size.height());
-            width = g.before.size.width() * scale;
-            height = g.before.size.height() * scale;
-        }
-        reference.size = {width, height};
-        reference.position = anchor - rotation.map(QPointF(opposite.x() * width, opposite.y() * height));
+        const auto axis = g.before.transform().map(*g.handle) - anchor;
+        const auto minimum = 1 / std::min(reference.size.width(), reference.size.height());
+        const auto scale = std::max(minimum, 1 + QPointF::dotProduct(point - g.start, axis)
+                                                    / QPointF::dotProduct(axis, axis));
+        reference.size *= scale;
+        reference.position = anchor + (reference.position - anchor) * scale;
     }
     if (std::abs(reference.position.x()) <= sceneExtent && std::abs(reference.position.y()) <= sceneExtent
         && reference.size.width() <= maxReferenceSize && reference.size.height() <= maxReferenceSize) {

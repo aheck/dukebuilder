@@ -215,12 +215,13 @@ public:
     std::function<void()> documentRestored;
     // Set only for the duration of a continuous 3D edit callback.
     QString continuousEditKey;
-    bool canAutosave() const { return !m_referenceGesture && !m_referenceCalibrating && !(m_drawTool != DrawTool::Freeform && !m_drawingPoints.empty()) && !m_floatingPaste && !m_mouseEdit && m_editDepth == 0; }
+    bool canAutosave() const { return !m_referenceGesture && !(m_drawTool != DrawTool::Freeform && !m_drawingPoints.empty()) && !m_floatingPaste && !m_mouseEdit && m_editDepth == 0; }
     const std::vector<QPointF> &drawingPoints() const { return m_drawingPoints; }
     void recoverDocument(const MapDocument &document, const std::vector<QPointF> &points);
     void showMapIssue(const MapCheckResult &issue);
     void newMap();
-    void showReferenceImageControls();
+    /** Select the background image for moving, proportional resizing or deletion. */
+    void selectReferenceImage();
     bool loadReferenceImage(const QString &filename, QString &error);
     QJsonObject referenceImageMetadata() const;
     bool restoreReferenceImage(const QJsonObject &metadata, QString &error);
@@ -298,12 +299,13 @@ protected:
 
 private:
     std::optional<ReferenceImage> m_referenceImage, m_savedReferenceImage;
-    QPointer<QDialog> m_referenceDialog;
-    std::function<void()> m_refreshReferenceControls;
-    struct ReferenceGesture { ReferenceImage before; QPointF start; int corner = -1; };
+    bool m_referenceSelected = false;
+    struct ReferenceGesture {
+        ReferenceImage before;
+        QPointF start;
+        std::optional<QPointF> handle;
+    };
     std::optional<ReferenceGesture> m_referenceGesture;
-    bool m_referenceCalibrating = false;
-    std::optional<QPointF> m_referenceCalibrationStart;
     void referenceImageUpdated();
     void finishReferenceGesture(bool cancel);
     bool referenceMousePress(QMouseEvent *event);

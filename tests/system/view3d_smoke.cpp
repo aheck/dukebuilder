@@ -207,12 +207,13 @@ int main(int argc, char **argv)
         require(!editor->referenceImage()->image.isNull(), "JPEG reference decodes");
         auto *action = window.findChild<QAction *>("referenceImageAction");
         require(action && action->isEnabled(), "Reference image menu action is available in 2D");
-        action->trigger();
+        auto *select = window.findChild<QAction *>("selectReferenceImageAction");
+        require(select, "Reference image selection available in Edit menu");
+        select->trigger();
         QTest::qWait(50);
-        require(editor->findChild<QDialog *>("referenceImageDialog"), "Reference image controls open");
         const auto after = editor->viewport()->grab().toImage();
         require(!after.isNull() && before != after, "Reference image renders in 2D viewport");
-        std::cout << "JPEG reference loading, controls and rendering passed\n";
+        std::cout << "JPEG reference loading, selection and rendering passed\n";
         return 0;
     }
 

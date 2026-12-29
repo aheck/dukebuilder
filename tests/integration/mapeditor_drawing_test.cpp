@@ -1831,93 +1831,66 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
     ui.loadRoom(source, MapEditor::Mode::Vertices);
     QString error;
     QVERIFY2(editor.loadReferenceImage(imagePath, error), "Load reference PNG");
-    QVERIFY2(editor.referenceImage() && editor.referenceImage()->locked && editor.document() == source
+    QVERIFY2(editor.referenceImage() && editor.document() == source
                  && editor.hasUnsavedChanges(),
-             "Image loads locked without changing map geometry");
+             "Image loads without changing map geometry");
     editor.undo();
     QVERIFY2(!editor.referenceImage(), "Undo reference load");
     editor.redo();
     QVERIFY2(editor.referenceImage().has_value(), "Redo reference load");
-    editor.showReferenceImageControls();
-    auto *dialog = editor.findChild<QDialog *>("referenceImageDialog");
-    QVERIFY2(dialog, "Reference controls available");
-    const auto number = [&](const char *name) {
-        auto *box = dialog->findChild<QDoubleSpinBox *>(name);
-        QVERIFY2(box, "Reference numeric control");
-        return box;
-    };
-    auto *lock = dialog->findChild<QCheckBox *>("referenceLocked");
-    auto *visible = dialog->findChild<QCheckBox *>("referenceVisible");
-    QVERIFY(lock);
-    QVERIFY(visible);
-    number("referenceX")->setValue(0);
-    number("referenceY")->setValue(0);
-    number("referenceWidth")->setValue(1024);
-    // Numeric resize preserves image aspect ratio
-    QCOMPARE(editor.referenceImage()->size, QSizeF(1024, 512));
-    number("referenceRotation")->setValue(30);
-    // Reference rotation control
-    QCOMPARE(editor.referenceImage()->rotation, 30);
-    number("referenceRotation")->setValue(0);
-    number("referenceOpacity")->setValue(35);
-    QVERIFY2(std::abs(editor.referenceImage()->opacity - 0.35) < 0.00001, "Reference opacity control");
-    visible->setChecked(false);
-    QVERIFY2(!editor.referenceImage()->visible, "Reference hide control");
-    visible->setChecked(true);
     ui.click({0, 0});
     QVERIFY2(editor.scene()->selectedItems().size() == 1 && editor.document() == source,
-             "Locked image permits selecting map geometry beneath it");
-    lock->setChecked(false);
-    dialog->hide();
+             "Geometry takes priority over the image");
     const auto before = *editor.referenceImage();
-    const auto dragImage = [&](QPointF from, QPointF to, bool cancel) {
+    const auto dragImage = [&](QPointF from, QPointF to, bool cancel, Qt::KeyboardModifiers modifiers = Qt::AltModifier) {
         auto local = editor.mapFromScene(from);
         QMouseEvent press(QEvent::MouseButtonPress, local, editor.viewport()->mapToGlobal(local), Qt::LeftButton,
-                          Qt::LeftButton, Qt::AltModifier);
+                          Qt::LeftButton, modifiers);
         QApplication::sendEvent(editor.viewport(), &press);
-        ui.hover(to, Qt::AltModifier);
+        ui.hover(to, modifiers);
         if (cancel) {
             ui.key(Qt::Key_Escape);
         } else {
             local = editor.mapFromScene(to);
             QMouseEvent release(QEvent::MouseButtonRelease, local, editor.viewport()->mapToGlobal(local),
-                                Qt::LeftButton, Qt::NoButton, Qt::AltModifier);
+                                Qt::LeftButton, Qt::NoButton, modifiers);
             QApplication::sendEvent(editor.viewport(), &release);
         }
     };
+    const auto center = before.transform().map(QPointF(0.5, 0.5));
     const auto count = editor.undoStack()->count();
-    dragImage({512, 256}, {768, 512}, false);
+    dragImage(center, center + QPointF(256, 256), false);
     QVERIFY2(editor.referenceImage()->position != before.position && editor.document() == source
                  && editor.undoStack()->count() == count + 1,
              "Image drag is one undoable edit independent of geometry");
     editor.undo();
     QVERIFY2(*editor.referenceImage() == before, "Undo image drag restores transform");
-    dragImage({512, 256}, {768, 512}, true);
+    dragImage(center, center + QPointF(256, 256), true);
     QVERIFY2(*editor.referenceImage() == before, "Escape cancels image drag");
-    dragImage({1024, 512}, {1536, 768}, false);
-    QVERIFY2(editor.referenceImage()->size.width() > 1024 && editor.referenceImage()->position == QPointF(0, 0)
+    const auto corner = before.transform().map(QPointF(1, 1));
+    dragImage(corner, corner + QPointF(512, 256), false);
+    QVERIFY2(editor.referenceImage()->size.width() > before.size.width() && editor.referenceImage()->position == before.position
                  && std::abs(editor.referenceImage()->size.width() / editor.referenceImage()->size.height() - 2)
                         < 0.00001,
              "Corner resizing preserves aspect and opposite anchor");
     editor.undo();
-    auto *calibrate = dialog->findChild<QPushButton *>("calibrateReferenceImage");
-    calibrate->click();
-    ui.click({256, 256});
-    QTimer timer;
-    QObject::connect(&timer, &QTimer::timeout, &editor, [&] {
-        if (auto *input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
-            input->setDoubleValue(1024);
-            input->accept();
-        }
-    });
-    timer.start(1);
-    ui.click({768, 256});
-    timer.stop();
-    QVERIFY2(std::abs(editor.referenceImage()->size.width() - 2048) < 4 && editor.document() == source,
-             "Two-point calibration sets map scale without editing map geometry");
+    const auto edge = before.transform().map(QPointF(1, 0.3));
+    dragImage(edge, edge + QPointF(256, 0), false, Qt::NoModifier);
+    QVERIFY(editor.referenceImage()->size.width() > before.size.width());
+    QCOMPARE(editor.referenceImage()->size.width(), 2 * editor.referenceImage()->size.height());
+    QCOMPARE(editor.referenceImage()->position.x(), before.position.x());
     editor.undo();
-    QVERIFY2(*editor.referenceImage() == before, "Undo calibration restores reference transform");
-    lock->setChecked(true);
+    editor.setMode(MapEditor::Mode::Sectors);
+    dragImage(center, center, false);
+    ui.key(Qt::Key_Delete);
+    QVERIFY(!editor.referenceImage() && editor.document() == source);
+    editor.undo();
+    QVERIFY(*editor.referenceImage() == before);
+    editor.setMode(MapEditor::Mode::Draw);
+    ui.click(center);
+    QCOMPARE(editor.drawingPoints().size(), size_t(1));
+    ui.key(Qt::Key_Escape);
+    QVERIFY(*editor.referenceImage() == before);
     const auto metadata = editor.referenceImageMetadata();
     const auto mapPath = directory.filePath("reference.map");
     QVERIFY2(editor.saveMap(mapPath, error), "Save map and reference sidecar");
@@ -1952,11 +1925,11 @@ void MapEditorDrawingTest::testReferenceImageEditingAndPersistence()
                  && editor.referenceImage()->size == before.size,
              "Relinking image preserves placement");
     editor.referenceImageWarning = {};
-    dialog->findChild<QPushButton *>("removeReferenceImage")->click();
+    editor.selectReferenceImage();
+    ui.key(Qt::Key_Delete);
     QVERIFY2(!editor.referenceImage(), "Remove reference image");
     QVERIFY2(editor.saveMap(mapPath, error) && editor.openMap(mapPath, error) && !editor.referenceImage(),
              "Removed reference stays removed after reopen");
-    dialog->close();
 }
 
 int main(int argc, char **argv)

@@ -16,14 +16,11 @@ struct ReferenceImage {
     qreal rotation = 0;
     qreal opacity = 0.5;
     bool visible = true;
-    bool locked = true;
-    bool keepAspect = true;
 
     bool operator==(const ReferenceImage &other) const {
         return filename == other.filename && image.cacheKey() == other.image.cacheKey()
             && position == other.position && size == other.size && rotation == other.rotation
-            && opacity == other.opacity && visible == other.visible && locked == other.locked
-            && keepAspect == other.keepAspect;
+            && opacity == other.opacity && visible == other.visible;
     }
     bool operator!=(const ReferenceImage &other) const { return !(*this == other); }
     QTransform transform() const {
