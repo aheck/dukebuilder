@@ -1,3 +1,4 @@
+#include <QStatusBar>
 #include "effectchannels.h"
 #include <QTreeWidget>
 #include <QDialog>
@@ -1065,5 +1066,121 @@ void MainWindowTest::testEffectPlans()
     for (const auto *plan : {&door, &lift, &pair, &lighting}) {
         const auto check = checkMap(*plan->result);
         QVERIFY2(check.valid, qPrintable(check.message));
+    }
+}
+
+void MainWindowTest::testCreateStairs()
+{
+    auto *action = window->findChild<QAction *>("createStairsAction");
+    QVERIFY(action && !action->isEnabled());
+    auto *view = editor->viewport();
+    editor->setMode(MapEditor::Mode::Lines);
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(1024, 512));
+    QVERIFY(action->isEnabled());
+    const auto original = editor->document();
+    action->trigger();
+    QTest::keyClick(editor, Qt::Key_Escape);
+    QVERIFY(editor->document() == original);
+    action->trigger();
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(1536, 512));
+    QVERIFY2(editor->document().sectors().size() == 9, qPrintable(window->statusBar()->currentMessage()));
+    QCOMPARE(editor->scene()->selectedItems().size(), 8);
+    editor->undoStack()->undo();
+    QVERIFY(editor->document() == original);
+
+    // Extending inward must not subdivide the original room.
+    editor->setMode(MapEditor::Mode::Lines);
+    if (!action->isEnabled()) {
+        QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(1024, 512));
+    }
+    action->trigger();
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(512, 512));
+    QVERIFY(editor->document() == original);
+    const auto position = editor->mapFromScene(2048, 512);
+    QMouseEvent move(QEvent::MouseMove, position, view->mapToGlobal(position),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view, &move);
+    QTest::keyClick(editor, Qt::Key_Space);
+    // Drag the midpoint handle sideways to bend the locked run.
+    QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(1536,512));
+    QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(1536,560));
+    QTest::keyClick(editor, Qt::Key_W);
+    QTest::keyClick(editor, Qt::Key_C);
+    QTest::keyClick(editor, Qt::Key_Return);
+    QVERIFY2(editor->document().sectors().size() == 9, qPrintable(window->statusBar()->currentMessage()));
+    for (const auto &sector : editor->document().sectors()) {
+        QCOMPARE(sector.floorz - sector.ceilingz, 16384);
+    }
+    editor->undoStack()->undo();
+    QVERIFY(editor->document() == original);
+
+    MapDocument map;
+    for (double x : {0, 512, 1024}) {
+        QVERIFY(map.addPolyline({{x,0},{x+512,0},{x+512,512},{x,512}}, true));
+    }
+    map.setSectorFloorZ(2, -4097);
+    editor->recoverDocument(map, {});
+    editor->setMode(MapEditor::Mode::Sectors);
+    editor->centerOn(768, 256);
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(768,256));
+    QVERIFY(action->isEnabled());
+    action->trigger();
+    const auto center = editor->mapFromScene(768,256);
+    const auto zoom = editor->transform();
+    QWheelEvent wheel(QPointF(center), QPointF(view->mapToGlobal(center)), {}, {0, 120}, Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(view, &wheel);
+    QCOMPARE(editor->transform(), zoom);
+    QVERIFY(editor->document() == map);
+    QTest::keyClick(editor, Qt::Key_Return);
+    const auto &result = editor->document();
+    QVERIFY2(result.sectors().size() == 6, qPrintable(window->statusBar()->currentMessage()));
+    QCOMPARE(editor->scene()->selectedItems().size(), 4);
+    QCOMPARE(result.sectors()[0].floorz, 0);
+    QCOMPARE(result.sectors()[2].floorz, -4097);
+    for (int i = 0; i < 4; ++i) {
+        const auto ids = result.sectorsAt({576.0 + 128*i, 256});
+        QCOMPARE(ids.size(), 1u);
+        QCOMPARE(result.sectors()[ids.front()].floorz, std::round(-4097.0*(i+1)/5));
+    }
+    editor->undoStack()->undo();
+    QVERIFY(editor->document() == map);
+
+    // Bridge two independent landing walls and interpolate both planes.
+    MapDocument landings;
+    for (double x : {0, 1024}) {
+        QVERIFY(landings.addPolyline({{x,0},{x+512,0},{x+512,512},{x,512}}, true));
+    }
+    landings.setSectorFloorZ(1, -4096);
+    landings.setSectorCeilingZ(1, -20480);
+    editor->recoverDocument(landings, {});
+    editor->setMode(MapEditor::Mode::Lines);
+    editor->centerOn(768, 256);
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(512,256));
+    QTest::mouseClick(view, Qt::LeftButton, Qt::ShiftModifier, editor->mapFromScene(1024,256));
+    QVERIFY(action->isEnabled());
+    action->trigger();
+    QTest::keyClick(editor, Qt::Key_C);
+    QTest::keyClick(editor, Qt::Key_C);
+    QTest::keyClick(editor, Qt::Key_Return);
+    QVERIFY2(result.sectors().size() == 5, qPrintable(window->statusBar()->currentMessage()));
+    QCOMPARE(result.sectorsAt({512,256}).size(), 2u);
+    QCOMPARE(result.sectorsAt({1024,256}).size(), 2u);
+    const auto middle = result.sectorsAt({768,256});
+    QCOMPARE(middle.size(), 1u);
+    QCOMPARE(result.sectors()[middle.front()].floorz, -2048);
+    QCOMPARE(result.sectors()[middle.front()].ceilingz, -18432);
+    editor->undoStack()->undo();
+    QVERIFY(editor->document() == landings);
+    editor->setMode(MapEditor::Mode::Lines);
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(512,256));
+    QTest::mouseClick(view, Qt::LeftButton, Qt::ShiftModifier, editor->mapFromScene(1024,256));
+    QVERIFY(action->isEnabled());
+    action->trigger();
+    QTest::keyClick(editor, Qt::Key_G);
+    QTest::keyClick(editor, Qt::Key_Return);
+    QCOMPARE(result.sectors().size(), 6u);
+    for (std::size_t id = 2; id < 6; ++id) {
+        QCOMPARE(result.sectors()[id].floorz, 0);
     }
 }

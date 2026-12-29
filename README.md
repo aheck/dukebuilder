@@ -671,6 +671,40 @@ unrelated flags are preserved. This is a one-time placement; it does not follow
 later wall movement. This intentionally differs from Build's directional
 ornament command.
 
+## Create stairs
+
+Choose **Create Stairs** next to the gradient buttons in the 2D toolbar.
+Your selection determines where the stairs go.
+
+- In **Sectors mode**, select one four-sided corridor. The tool prefers
+  opposite portals and otherwise uses the longest run. The corridor can
+  taper or skew if the cuts fit on its walls at integer map coordinates.
+- In **Lines mode** with **Connect** enabled, select one single-sided wall
+  and move the pointer outward. Hold **Alt** for unsnapped depth. Press
+  **Space** to lock the length and drag the **Width**, **Shift** and **Bend**
+  handles. Press **Space** again to resume positioning.
+- Select two facing single-sided walls to bridge the gap between them.
+  The walls can have different widths.
+
+Use the **wheel** or **− / +** to change the count. **Click** or press
+**Enter** to apply as one undoable edit. **Right-click** or press **Esc**
+to cancel. The generated sectors stay selected in Sectors mode.
+
+With two landings at different heights, **Fit** distributes the height
+difference using the same rounding as Floor Gradient. Eight rises between
+two existing landings need seven new treads because the destination supplies
+the last surface. **Rise − / +** adjusts the desired rise in 256 Z increments.
+In Fit mode this changes the count to keep both landings fixed. **Reverse**
+switches to manual heights and reverses the rise. **Level** creates the
+geometry with a flat floor for later editing.
+
+**Ceiling** cycles through keeping the original height, following the floor
+to preserve headroom, and matching both landing ceilings when available.
+The preview reports the tightest tread clearance and warns about high steps.
+These estimates do not account for sprites or effects. The tool requires
+flat, unlinked landing and corridor planes. If a placement fails, adjust
+the preview or cancel without changing the map.
+
 ## Floor and ceiling gradients
 
 In **Sectors mode**, select at least three sectors of any height.

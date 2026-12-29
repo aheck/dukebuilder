@@ -28,6 +28,7 @@ private slots:
     void testMapProblems();
     void testExtrudeWallFromMenu();
     void testHeightGradients();
+    void testCreateStairs();
     void testLoweredCeilingGradient();
     void testSavePendingProperty();
     void testDocumentReplacement_data();

@@ -191,7 +191,7 @@ propertiespanel_test = executable('propertiespanel-test',
   ['tests/integration/propertiespanel_test.cpp', propertiespanel_moc, 'src/propertiespanel.cpp',
    'src/angledial.cpp', 'src/propertyvaluedelegate.cpp', 'src/texturepropertyeditor.cpp',
    'src/texturevalueedit.cpp', 'src/texturebrowserwindow.cpp', 'src/texturebrowserwidget.cpp',
-   'src/texturecatalog.cpp', 'src/mapeditor.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
+   'src/texturecatalog.cpp', 'src/mapeditor.cpp', 'src/stairplan.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp'],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -200,7 +200,7 @@ test('propertiespanel', propertiespanel_test, suite: ['integration', 'gui'], env
 
 mapeditor_drawing_moc = qt6_module.compile_moc(sources: 'tests/integration/mapeditor_drawing_test.cpp')
 mapeditor_drawing_test = executable('mapeditor-drawing-test',
-  ['tests/integration/mapeditor_drawing_test.cpp', 'src/mapeditor.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
+  ['tests/integration/mapeditor_drawing_test.cpp', 'src/mapeditor.cpp', 'src/stairplan.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp', mapeditor_drawing_moc],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -209,7 +209,7 @@ test('mapeditor-drawing', mapeditor_drawing_test, suite: ['integration', 'gui'],
 
 sequences_moc = qt6_module.compile_moc(sources: 'tests/integration/geometry_sequences_test.cpp')
 sequences_test = executable('geometry-sequences-test',
-  ['tests/integration/geometry_sequences_test.cpp', sequences_moc, 'src/mapeditor.cpp', 'src/effectchannels.cpp',
+  ['tests/integration/geometry_sequences_test.cpp', sequences_moc, 'src/mapeditor.cpp', 'src/stairplan.cpp', 'src/effectchannels.cpp',
    'src/mapdocument.cpp', 'src/mapload.cpp', 'src/mapsave.cpp'],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -218,7 +218,7 @@ test('geometry-sequences', sequences_test, suite: ['integration', 'gui'], env: g
 
 mapeditor_trorlayers_moc = qt6_module.compile_moc(sources: 'tests/integration/mapeditor_trorlayers_test.cpp')
 mapeditor_trorlayers_test = executable('mapeditor-trorlayers-test',
-  ['tests/integration/mapeditor_trorlayers_test.cpp', 'src/mapeditor.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
+  ['tests/integration/mapeditor_trorlayers_test.cpp', 'src/mapeditor.cpp', 'src/stairplan.cpp', 'src/effectchannels.cpp', 'src/mapdocument.cpp',
    'src/mapsave.cpp', 'src/mapload.cpp', mapeditor_trorlayers_moc],
   include_directories: gui_test_includes,
   cpp_args: grp_test_args,
@@ -287,7 +287,7 @@ app_sources = [
     'src/mapsave.cpp',
     'src/mapsave.h',
     'src/mapload.cpp',
-    'src/mapeditor.cpp', 'src/effectchannels.cpp',
+    'src/mapeditor.cpp', 'src/stairplan.cpp', 'src/effectchannels.cpp',
     'src/mapeditor.h', 'src/playerclearance.h', 'src/dukescale.h',
     'src/settingsdialog.cpp',
     'src/settingsdialog.h',

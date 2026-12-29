@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mapdocument.h"
+#include "stairplan.h"
 #include "effectchannels.h"
 #include "effectplan.h"
 #include "referenceimage.h"
@@ -184,6 +185,10 @@ public:
     [[nodiscard]] bool canExtrudeSelection() const;
     /** Start a wall extrusion preview that the user can position, confirm or cancel. */
     void startExtrusion();
+    /** Return whether the selection can start a staircase preview. */
+    bool canCreateStairs() const;
+    /** Preview stairs in a corridor or extending from selected walls. */
+    void startStairs();
     void rotateSelection();
     void mirrorSelection(bool horizontal);
     void copySelectedSectors();
@@ -398,6 +403,17 @@ private:
     bool finishDrawing(bool close, bool discardOnFailure = true);
     void updateExtrusion(bool freeDepth);
     void commitExtrusion();
+    void updateStairs();
+    void commitStairs();
+    void adjustStairs(int key, int delta);
+    void clearStairs();
+    std::optional<StairPlan> m_stairs;
+    QWidget *m_stairBar = nullptr;
+    QLabel *m_stairInfo = nullptr;
+    enum class StairHandle { None, Width, Bend, Skew };
+    StairHandle m_stairHandle = StairHandle::None;
+    bool m_stairLocked = false;
+    void dragStairHandle();
     void cancelExtrusion();
 
     struct Extrusion {

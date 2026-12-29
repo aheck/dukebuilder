@@ -438,6 +438,11 @@ MainWindow::MainWindow(QWidget *parent)
     auto *floorGradient = addGradient(true);
     auto *ceilingGradient = addGradient(false);
     editorToolBar->addSeparator();
+    auto *stairs = editorToolBar->addAction(toolbarIcon(ToolbarSymbol::Stairs), "Create Stairs");
+    stairs->setObjectName("createStairsAction");
+    stairs->setToolTip("Create Stairs — select a four-sided sector or one or two single-sided walls");
+    connect(stairs, &QAction::triggered, editor, &MapEditor::startStairs);
+    editorToolBar->addSeparator();
     editorToolBar->addAction(moveAction);
     editorToolBar->addAction(rotateAction);
     editorToolBar->addAction(mirrorHorizontalAction);
@@ -719,6 +724,7 @@ MainWindow::MainWindow(QWidget *parent)
         const bool gradient = in2D && editor->canCreateHeightGradient();
         floorGradient->setEnabled(gradient);
         ceilingGradient->setEnabled(gradient);
+        stairs->setEnabled(in2D && editor->canCreateStairs());
         extrudeAction->setEnabled(in2D && editor->canExtrudeSelection());
         moveAction->setEnabled(in2D && mode != MapEditor::Mode::Draw
                                && !editor->scene()->selectedItems().empty());

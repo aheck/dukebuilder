@@ -18,6 +18,7 @@ enum class ToolbarSymbol {
     Ceiling,
     FloorGradient,
     CeilingGradient,
+    Stairs,
     Move,
     AddSprite,
     AddStart,

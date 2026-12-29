@@ -3491,6 +3491,40 @@ void MapEditor::paintEffectPreview(QPainter *painter) const
 void MapEditor::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
+    if (m_stairs) {
+        painter->save();
+        painter->resetTransform();
+        painter->setPen(QPen(Qt::white, 2));
+        for (const auto &step : m_stairs->treads) {
+            QLineF arrow(mapFromScene(step.front.center()), mapFromScene(step.back.center()));
+            if (arrow.length() < 12) {
+                continue;
+            }
+            if (m_stairs->treads.back().floor > m_stairs->treads.front().floor) {
+                arrow = QLineF(arrow.p2(), arrow.p1());
+            }
+            const auto v = arrow.unitVector().p2() - arrow.p1();
+            const auto n = QPointF(-v.y(), v.x());
+            const auto center = arrow.center();
+            painter->drawPolyline(QPolygonF{center-v*3+n*4, center+v*3, center-v*3-n*4});
+            if (arrow.length() > 36 && step.front.length() * std::abs(transform().m11()) > 140) {
+                painter->drawText(center + n*12, QString::number(step.floor));
+            }
+        }
+        if (m_stairLocked) {
+            const auto &steps = m_stairs->treads;
+            const auto handle = [&](QPointF point, QString label) {
+                const auto pos = mapFromScene(point);
+                painter->setBrush(QColor(0, 115, 160));
+                painter->drawEllipse(pos, 6, 6);
+                painter->drawText(pos + QPoint(9, -6), label);
+            };
+            handle(steps.back().back.p2(), "Width");
+            handle(steps.back().back.center(), "Shift");
+            handle(steps[steps.size()/2].front.center(), "Bend");
+        }
+        painter->restore();
+    }
     paintEffectPreview(painter);
     if (m_effectConnectionsVisible) {
         paintEffectConnections(painter);
@@ -3869,6 +3903,21 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
     m_axisPointer = event->position().toPoint();
     if (m_extrusion) {
         if (event->button() == Qt::LeftButton) {
+            if (m_stairLocked) {
+                const auto &steps = m_stairs->treads;
+                const auto near = [&](QPointF p) { return QLineF(mapFromScene(p), m_axisPointer).length() <= 10; };
+                if (near(steps.back().back.p2())) {
+                    m_stairHandle = StairHandle::Width;
+                } else if (near(steps.back().back.center())) {
+                    m_stairHandle = StairHandle::Skew;
+                } else if (near(steps[steps.size()/2].front.center())) {
+                    m_stairHandle = StairHandle::Bend;
+                }
+                if (m_stairHandle != StairHandle::None) {
+                    event->accept();
+                    return;
+                }
+            }
             updateExtrusion(event->modifiers().testFlag(Qt::AltModifier));
             commitExtrusion();
             m_consumeLeftRelease = true;
@@ -4685,6 +4734,13 @@ void MapEditor::mouseMoveEvent(QMouseEvent *event)
 
 void MapEditor::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (m_stairHandle != StairHandle::None && event->button() == Qt::LeftButton) {
+        m_axisPointer = event->position().toPoint();
+        dragStairHandle();
+        m_stairHandle = StairHandle::None;
+        event->accept();
+        return;
+    }
     if (m_referenceGesture && event->button() == Qt::LeftButton) {
         referenceMouseMove(event);
         finishReferenceGesture(false);
@@ -4770,6 +4826,11 @@ void MapEditor::mouseReleaseEvent(QMouseEvent *event)
 void MapEditor::wheelEvent(QWheelEvent *event)
 {
     clearSplitPreview();
+    if (m_stairs && event->angleDelta().y()) {
+        adjustStairs(Qt::Key_Plus, event->angleDelta().y() > 0 ? 1 : -1);
+        event->accept();
+        return;
+    }
     const QPointF before = mapToScene(event->position().toPoint());
     const qreal factor = std::pow(1.0015, event->angleDelta().y());
     const qreal currentScale = std::abs(transform().m11());
@@ -4908,7 +4969,7 @@ void MapEditor::createHeightGradient(bool floor)
     const auto intervals = chain.size() - 1;
     const auto target = [&](std::size_t i) {
         // Round each absolute Build Z once, without accumulating step errors.
-        return std::round((first * (intervals - i) + last * i) / intervals);
+        return gradientHeight(first, last, i, intervals);
     };
 
     // Stage the entire staircase so a conflicting linked plane cannot leave a partial edit.
@@ -5058,6 +5119,287 @@ void MapEditor::chooseSpriteTexture(MapDocument::SpriteId spriteId)
     reportStatus(QString("Sprite texture set to tile %1").arg(texture->tile));
 }
 
+bool MapEditor::canCreateStairs() const
+{
+    if (m_floatingPaste) {
+        return false;
+    }
+    if (m_mode == Mode::Sectors && m_sectorSelectionOrder.size() == 1) {
+        const auto id = m_sectorSelectionOrder.front();
+        return id < m_document.sectors().size() && m_document.sectors()[id].walls.size() == 4;
+    }
+    if (m_mode != Mode::Lines || m_geometryMode != GeometryMode::Connect) {
+        return false;
+    }
+    const auto items = m_scene->selectedItems();
+    if (items.isEmpty() || items.size() > 2) {
+        return false;
+    }
+    for (auto *item : items) {
+        const auto id = item->data(wallIdRole).toULongLong();
+        if (!dynamic_cast<WallItem *>(item) || id >= m_document.walls().size()) {
+            return false;
+        }
+        const auto &wall = m_document.walls()[id];
+        if (wall.forwardSector.has_value() == wall.reverseSector.has_value()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void MapEditor::startStairs()
+{
+    if (!canCreateStairs() || m_extrusion || m_mouseEdit || m_panning || m_transformGesture
+        || m_referenceGesture || !m_drawingPoints.empty()) {
+        return;
+    }
+    StairPlan plan;
+    const auto line = [&](auto id) {
+        const auto &wall = m_document.walls()[id];
+        return QLineF(m_document.vertices()[wall.start].position, m_document.vertices()[wall.end].position);
+    };
+    const auto neighbor = [&](auto id) {
+        const auto &wall = m_document.walls()[id];
+        return wall.forwardSector == plan.corridor ? wall.reverseSector : wall.forwardSector;
+    };
+
+    // Prefer opposite portals, then a single entrance, then the longest run.
+    MapDocument::WallId first;
+    std::optional<MapDocument::WallId> last;
+    if (m_mode == Mode::Sectors) {
+        plan.corridor = m_sectorSelectionOrder.front();
+        const auto &room = m_document.sectors()[*plan.corridor];
+        const auto &w = room.walls;
+        const auto score = [&](int i) {
+            return std::pair{int(bool(neighbor(w[i]))) + int(bool(neighbor(w[i+2]))),
+                             QLineF(line(w[i]).center(), line(w[i+2]).center()).length()};
+        };
+        const int axis = score(1) > score(0) ? 1 : 0;
+        first = w[axis];
+        last = w[axis+2];
+        if (!neighbor(first) && neighbor(*last)) {
+            std::swap(first, *last);
+        }
+    } else {
+        const auto items = m_scene->selectedItems();
+        first = items.front()->data(wallIdRole).toULongLong();
+        if (items.size() == 2) {
+            last = items.back()->data(wallIdRole).toULongLong();
+            if (*last < first) {
+                std::swap(first, *last);
+            }
+        }
+    }
+    plan.source = neighbor(first).value_or(plan.corridor.value_or(0));
+    plan.start = line(first);
+    if (last) {
+        plan.destination = neighbor(*last);
+        plan.end = line(*last);
+        const auto a = plan.start.p2() - plan.start.p1();
+        if (QPointF::dotProduct(a, plan.end.p2() - plan.end.p1()) < 0) {
+            plan.end = QLineF(plan.end.p2(), plan.end.p1());
+        }
+    }
+    for (auto id : {plan.corridor, std::optional{plan.source}, plan.destination}) {
+        if (id) {
+            const auto &room = m_document.sectors()[*id];
+            if (room.floorBunch || room.ceilingBunch || (room.floorstat & 2) || (room.ceilingstat & 2)) {
+                reportStatus("Stairs require flat sectors without linked TROR planes.");
+                return;
+            }
+        }
+    }
+    if (plan.destination && neighbor(first)) {
+        const auto span = m_document.sectors()[plan.source].floorz - m_document.sectors()[*plan.destination].floorz;
+        plan.match = span != 0;
+        if (plan.match) {
+            plan.rises = std::clamp(int(std::round(std::abs(span) / 1024)), 2, 128);
+        }
+    }
+
+    setFocus(Qt::ShortcutFocusReason);
+    auto *preview = m_scene->addPath({}, cosmeticPen(QColor(80, 210, 255), 2));
+    preview->setZValue(20);
+    preview->setAcceptedMouseButtons(Qt::NoButton);
+    m_extrusion = Extrusion{first, preview, {}};
+    m_stairs = plan;
+    m_stairBar = new QWidget(viewport());
+    m_stairBar->setAutoFillBackground(true);
+    auto *panel = new QVBoxLayout(m_stairBar);
+    panel->setContentsMargins(5, 4, 5, 4);
+    auto *layout = new QHBoxLayout;
+    panel->addLayout(layout);
+    m_stairInfo = new QLabel(m_stairBar);
+    panel->addWidget(m_stairInfo);
+    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setSpacing(3);
+    const auto button = [&](QString label, int key, int delta = 1) {
+        auto *control = new QPushButton(label, m_stairBar);
+        control->setFocusPolicy(Qt::NoFocus);
+        control->setMinimumWidth(0);
+        control->setFixedWidth(control->fontMetrics().horizontalAdvance(label) + 22);
+        layout->addWidget(control);
+        connect(control, &QPushButton::clicked, this, [this, key, delta] { adjustStairs(key, delta); });
+    };
+    button("−", Qt::Key_Plus, -1);
+    button("+", Qt::Key_Plus);
+    button("Rise −", Qt::Key_Up, -1);
+    button("Rise +", Qt::Key_Up);
+    button("Reverse", Qt::Key_R);
+    button("Ceiling", Qt::Key_C);
+    button("Level", Qt::Key_G);
+    if (plan.destination) {
+        button("Fit", Qt::Key_F);
+    }
+    if (!last) {
+        button("Lock run (Space)", Qt::Key_Space);
+    }
+    m_stairBar->adjustSize();
+    m_stairBar->move(6, 6);
+    m_stairBar->show();
+    updateExtrusion(false);
+}
+
+void MapEditor::adjustStairs(int key, int delta)
+{
+    if (!m_stairs) {
+        return;
+    }
+    auto &p = *m_stairs;
+    const bool freeEnd = !p.corridor && !p.destination;
+    const double span = m_document.sectors()[p.source].floorz
+                      - m_document.sectors()[p.destination.value_or(p.source)].floorz;
+    if (key == Qt::Key_Plus) {
+        p.rises = std::clamp(p.rises + delta, 2, 128);
+    } else if (key == Qt::Key_Up) {
+        if (p.match && !p.level) {
+            const double target = std::max(1.0, std::abs(span) / p.rises + 256 * delta);
+            p.rises = std::clamp(int(std::round(std::abs(span) / target)), 2, 128);
+        } else {
+            p.rise = (p.rise < 0 ? -1 : 1) * std::clamp(std::abs(p.rise) + 256 * delta, 256, 65536);
+        }
+    } else if (key == Qt::Key_R) {
+        if (p.match) {
+            p.rise = std::clamp(qRound(span / p.rises), -65536, 65536);
+        }
+        p.match = p.level = false;
+        p.rise = -p.rise;
+    } else if (key == Qt::Key_G) {
+        p.level = !p.level;
+    } else if (key == Qt::Key_F && p.destination && span) {
+        p.match = true;
+        p.level = false;
+    } else if (key == Qt::Key_C) {
+        using C = StairPlan::Ceiling;
+        p.ceiling = p.ceiling == C::Keep ? C::Follow : p.ceiling == C::Follow && p.destination ? C::Match : C::Keep;
+    } else if (freeEnd && key == Qt::Key_Space) {
+        m_stairLocked = !m_stairLocked;
+        m_stairHandle = StairHandle::None;
+    } else if (freeEnd && key == Qt::Key_B) {
+        p.bend = std::clamp(p.bend + 15 * delta, -180, 180);
+    } else if (freeEnd && key == Qt::Key_W) {
+        p.widthPercent = std::clamp(p.widthPercent + 10 * delta, 10, 400);
+    } else if (freeEnd && key == Qt::Key_S) {
+        p.skewPercent = std::clamp(p.skewPercent + 10 * delta, -400, 400);
+    }
+    updateStairs();
+}
+
+void MapEditor::dragStairHandle()
+{
+    auto &p = *m_stairs;
+    const auto &edge = p.treads.back().back;
+    const auto cursor = mapToScene(m_axisPointer);
+    const auto across = p.start.unitVector().p2() - p.start.p1();
+    if (m_stairHandle == StairHandle::Width) {
+        p.widthPercent = std::clamp(qRound(200 * QLineF(cursor, edge.center()).length() / p.start.length()), 10, 400);
+    } else if (m_stairHandle == StairHandle::Skew) {
+        const double delta = QPointF::dotProduct(cursor - edge.center(), across);
+        p.skewPercent = std::clamp(p.skewPercent + qRound(100 * delta / p.start.length()), -400, 400);
+    } else {
+        // The chord to a point on a circle turns through half its swept angle.
+        const auto travel = p.end.center() - p.start.center();
+        const double t = double(p.treads.size()/2) / p.treads.size();
+        const auto chord = cursor - p.start.center() - across * (t * p.skewPercent * p.start.length() / 100);
+        const double angle = std::atan2(QPointF::dotProduct(chord, across) * QLineF({}, travel).length(),
+                                        QPointF::dotProduct(chord, travel));
+        p.bend = std::clamp(qRound(360 * angle / (std::acos(-1.0) * t)), -180, 180);
+    }
+    updateStairs();
+}
+
+void MapEditor::updateStairs()
+{
+    auto &p = *m_stairs;
+    if (!p.corridor && !p.destination) {
+        p.end = p.start.translated(m_extrusion->offset);
+    }
+    p.generate(m_document);
+    QPainterPath path;
+    double gap = std::numeric_limits<double>::max();
+    for (const auto &step : p.treads) {
+        path.addPolygon(QPolygonF{step.front.p1(), step.front.p2(), step.back.p2(), step.back.p1(), step.front.p1()});
+        gap = std::min(gap, step.floor - step.ceiling);
+    }
+    m_extrusion->preview->setPath(path);
+    const auto rise = m_document.sectors()[p.source].floorz - p.treads.front().floor;
+    const auto fit = PlayerClearance::classify(gap / 256);
+    const bool high = std::abs(rise) > PlayerClearance::maxStep * 256;
+    m_extrusion->preview->setBrush(fit == PlayerClearance::Fit::Standing && !high
+        ? QColor(80,210,255,48) : QColor(255,120,60,95));
+    const auto ceiling = p.ceiling == StairPlan::Ceiling::Keep ? "keep"
+                       : p.ceiling == StairPlan::Ceiling::Follow ? "follow" : "match";
+    const auto depth = QLineF(p.treads.front().front.center(), p.treads.front().back.center()).length();
+    const QString info = QString("%1 treads · %2 · Depth %3 · Ceiling %4 · %5%6")
+        .arg(p.treads.size()).arg(p.level ? "Level" : QString("%1 rises × %2 Z%3").arg(p.rises).arg(rise)
+        .arg(p.match ? " (fit)" : "")).arg(qRound(depth)).arg(ceiling)
+        .arg(PlayerClearance::label(fit)).arg(high ? " · High step" : "");
+    m_stairInfo->setText(info);
+    m_stairBar->adjustSize();
+    reportStatus(m_stairLocked ? "Drag Width, Shift or Bend · Space unlocks · Enter applies · Esc cancels"
+                               : "Wheel adjusts count · Click or Enter applies · Esc cancels");
+    viewport()->update();
+}
+
+void MapEditor::clearStairs()
+{
+    if (m_stairBar) {
+        m_stairBar->hide();
+        m_stairBar->deleteLater();
+        m_stairBar = nullptr;
+    }
+    m_stairInfo = nullptr;
+    m_stairHandle = StairHandle::None;
+    m_stairLocked = false;
+    m_stairs.reset();
+}
+
+void MapEditor::commitStairs()
+{
+    MapDocument candidate;
+    std::set<MapDocument::SectorId> selected;
+    QString error;
+    if (!m_stairs->build(m_document, m_scene->sceneRect(), editingScope(), candidate, selected, error)) {
+        reportStatus(error);
+        return;
+    }
+    Edit edit(this, "Create stairs");
+    m_document = std::move(candidate);
+    if (m_editingScope) {
+        m_editingScope->insert(selected.begin(), selected.end());
+    }
+    rememberScopeTopology();
+    setMode(Mode::Sectors);
+    rebuildScene();
+    for (auto *item : m_scene->items()) {
+        if (dynamic_cast<SectorItem *>(item) && selected.count(item->data(sectorIdRole).toULongLong())) {
+            item->setSelected(true);
+        }
+    }
+    reportStatus(QString("Created %1 stair sectors").arg(selected.size()));
+}
+
 bool MapEditor::canExtrudeSelection() const
 {
     if (m_mode != Mode::Lines || m_geometryMode != GeometryMode::Connect) {
@@ -5098,6 +5440,12 @@ void MapEditor::startExtrusion()
 
 void MapEditor::updateExtrusion(bool freeDepth)
 {
+    if (m_stairLocked) {
+        if (m_stairHandle != StairHandle::None) {
+            dragStairHandle();
+        }
+        return;
+    }
     const auto &wall = m_document.walls()[m_extrusion->wall];
     const auto a = m_document.vertices()[wall.start].position;
     const auto b = m_document.vertices()[wall.end].position;
@@ -5110,6 +5458,10 @@ void MapEditor::updateExtrusion(bool freeDepth)
     const auto depth = std::round(QPointF::dotProduct(mapToScene(m_axisPointer) - a, normal) / grid) * grid;
     const QPointF offset(std::round(normal.x() * depth), std::round(normal.y() * depth));
     m_extrusion->offset = offset;
+    if (m_stairs) {
+        updateStairs();
+        return;
+    }
     QPainterPath path;
     path.addPolygon(QPolygonF{a, b, b + offset, a + offset, a});
     m_extrusion->preview->setPath(path);
@@ -5122,12 +5474,17 @@ void MapEditor::cancelExtrusion()
     if (m_extrusion) {
         delete m_extrusion->preview;
         m_extrusion.reset();
-        reportStatus("Extrusion cancelled");
+        reportStatus(m_stairs ? "Stairs cancelled" : "Extrusion cancelled");
+        clearStairs();
     }
 }
 
 void MapEditor::commitExtrusion()
 {
+    if (m_stairs) {
+        commitStairs();
+        return;
+    }
     Edit edit(this, "Extrude wall");
     const auto oldCount = m_document.sectors().size();
     std::optional<MapDocument::WallId> outer;
@@ -5156,6 +5513,11 @@ void MapEditor::commitExtrusion()
 bool MapEditor::event(QEvent *event)
 {
     // Claim Alt before the menu bar can take focus on release and cancel the preview.
+    if (m_stairs && event->type() == QEvent::ShortcutOverride
+        && !(static_cast<QKeyEvent *>(event)->modifiers() & (Qt::ControlModifier | Qt::MetaModifier))) {
+        event->accept();
+        return true;
+    }
     if (m_extrusion && event->type() == QEvent::ShortcutOverride
         && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Alt) {
         event->accept();
@@ -5173,6 +5535,10 @@ void MapEditor::keyPressEvent(QKeyEvent *event)
             updateExtrusion(true);
         } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
             commitExtrusion();
+        } else if (m_stairs) {
+            const auto key = event->key();
+            adjustStairs(key == Qt::Key_Minus ? Qt::Key_Plus : key,
+                         key == Qt::Key_Minus || event->modifiers().testFlag(Qt::ShiftModifier) ? -1 : 1);
         }
         event->accept();
         return;
@@ -5795,6 +6161,7 @@ void MapEditor::rebuildScene()
     m_splitWall.reset();
     m_floatingPasteItem = nullptr;
     m_screenSizedItems.clear();
+    clearStairs();
     m_extrusion.reset();
     m_scene->clear();
     m_previewItem = nullptr;
