@@ -25,6 +25,7 @@ private slots:
     void testEffectCreation();
     void testEffectPlans();
     void testMultiplayerValidation();
+    void testMapProblems();
     void testExtrudeWallFromMenu();
     void testHeightGradients();
     void testLoweredCeilingGradient();

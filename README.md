@@ -440,12 +440,21 @@ without writing a file. It checks exported geometry, references, field ranges,
 format limits, sprite placement, and the player start. Finish or cancel any
 unfinished drawing before checking.
 
-Checking stops at the first blocking error. Choose **Show in Map** to select
-and center the affected sector, line side, sprite, or player start in 2D with
-its properties visible. Fix the problem and press F4 again. Map-wide errors
-have no object to select. A successful check confirms that save validation
-passes; it does not simulate gameplay or validate the behavior of tagged effects.
-Checking does not change map data or undo history.
+**F4** opens or refreshes the **Map Problems** window. Leave it open while
+editing. Click a finding to select and center its sector, line side, sprite or
+player start in 2D with properties visible. Map-wide findings have no location.
+Edits invalidate old results. Press **F4** or click **Recheck** after a fix.
+Checking leaves map data and undo history unchanged.
+
+**Save errors** prevent export. Independent errors are listed together.
+Structural problems can prevent later checks, and some geometry checks report
+only the first failure. Recheck after repairs to see any remaining errors.
+
+**Effect warnings** flag suspicious standard Duke links, including missing or
+ambiguous teleporter destinations and unmatched switches, touchplates or
+activators. The checks recognize one-way exits and multiswitch channels.
+Custom CON logic, remapped tiles and indirect triggers may explain a warning.
+Warnings never block saving. Use **F9** to test behavior in game.
 
 For multiplayer maps, choose **Tools → Multiplayer Validation** and set
 DukeMatch and Cooperative independently to Off or 2–8 players. Both default
@@ -455,7 +464,7 @@ closed. Press **F4** to see the report after save validation passes.
 Each enabled mode counts the regular player start plus its own APLAYER sprites
 (tile 1405, lotag 0 for DukeMatch or 1 for Cooperative). Check Map flags missing
 starts, more than 16 total starts per mode, and unsupported APLAYER lotags.
-Select a location-specific finding and choose **Show in Map** to inspect it.
+Click a location-specific finding to inspect it.
 
 The checks estimate standing clearance (10,240 Build Z units), wall clearance
 (164 map units), same-sector overlaps and hazardous floor textures. They use

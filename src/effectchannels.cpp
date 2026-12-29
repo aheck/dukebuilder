@@ -95,6 +95,95 @@ std::set<int> occupied(const MapDocument &doc)
 
 namespace EffectChannels
 {
+std::vector<MapCheckResult> warnings(const MapDocument &doc)
+{
+    using Target = MapCheckResult::Target;
+    struct Endpoint {
+        MapCheckResult location;
+        int tag;
+        int width;
+        bool trigger;
+    };
+    struct Teleporters {
+        int sources = 0;
+        int exits = 0;
+    };
+    std::map<int, Teleporters> teleporters;
+    std::set<int> triggers, receivers;
+    std::vector<Endpoint> endpoints;
+    bool unknown = false;
+
+    // Keep teleport hitags separate from activation channels. A multiswitch
+    // can address any of four consecutive channels from one wall or sprite.
+    visit(doc, [&](int tag, int tile, const QString &name, size_t id, Field field) {
+        if (tag <= 0 || tag >= 65535) {
+            return;
+        }
+        if (field == Field::SpriteHigh && tile == 1) {
+            const int type = doc.sprites()[id].lotag;
+            if (type == 7) {
+                ++teleporters[tag].sources;
+            } else if (type == 23) {
+                ++teleporters[tag].exits;
+            } else if (type == 12) {
+                // The light-switch helper links directly to the light effector.
+                receivers.insert(tag);
+            }
+            return;
+        }
+        const bool wall = field == Field::ForwardWall || field == Field::ReverseWall;
+        const bool trigger = isSwitchTile(tile) || (!wall && tile == 3);
+        const int width = channelWidth(tile);
+        for (int n = 0; n < width; ++n) {
+            (trigger ? triggers : receivers).insert(tag + n);
+        }
+        if (trigger || (!wall && (tile == 2 || tile == 4))) {
+            endpoints.push_back({{false, name, wall ? Target::Wall : Target::Sprite, id,
+                                  field == Field::ReverseWall}, tag, width, trigger});
+        }
+    }, unknown);
+
+    std::vector<MapCheckResult> result;
+    for (size_t id = 0; id < doc.sprites().size(); ++id) {
+        const auto &sprite = doc.sprites()[id];
+        if (sprite.texture != 1 || (sprite.lotag != 7 && sprite.lotag != 23)) {
+            continue;
+        }
+        const auto group = teleporters.find(sprite.hitag);
+        if (group == teleporters.end()) {
+            continue;
+        }
+        const auto [sources, exits] = group->second;
+        QString reason;
+        if (sprite.lotag == 23 && !sources) {
+            reason = "no SE 7 source";
+        } else if (sprite.lotag == 7) {
+            const int destinations = sources - 1 + exits;
+            if (!destinations) {
+                reason = "no matching SE 7 or SE 23 destination";
+            } else if (destinations > 1) {
+                reason = "multiple possible destinations";
+            }
+        }
+        if (!reason.isEmpty()) {
+            result.push_back({false, QString("Teleporter SE %1, hitag %2: %3.")
+                .arg(sprite.lotag).arg(sprite.hitag).arg(reason), Target::Sprite, id});
+        }
+    }
+    for (const auto &endpoint : endpoints) {
+        const auto &partners = endpoint.trigger ? receivers : triggers;
+        const auto partner = partners.lower_bound(endpoint.tag);
+        if (partner != partners.end() && *partner < endpoint.tag + endpoint.width) {
+            continue;
+        }
+        auto issue = endpoint.location;
+        issue.message = QString("%1, channel %2: no recognized %3.")
+            .arg(issue.message).arg(endpoint.tag).arg(endpoint.trigger ? "target" : "trigger");
+        result.push_back(issue);
+    }
+    return result;
+}
+
 Analysis analyze(const MapDocument &doc)
 {
     Analysis result;

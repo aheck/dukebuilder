@@ -19,34 +19,52 @@ void require(bool condition, const QString &message)
     if (!condition) throw std::runtime_error(message.toStdString());
 }
 
-template<typename T> T number(qreal value, const QString &label)
-{
-    const double rounded = std::round(value);
-    require(std::isfinite(rounded) && rounded >= std::numeric_limits<T>::lowest()
-            && rounded <= std::numeric_limits<T>::max(), label + ": value is outside the Build field range.");
-    return static_cast<T>(rounded);
-}
+// Only Check Map can recover from invalid fields. Substitute zero in its
+// temporary records and never pass those records to a consumer.
+struct ExportChecks {
+    MapCheckResult *issue;
+    std::vector<MapCheckResult> *errors;
 
-int16_t bits(int value, const QString &label)
-{
-    require(value >= -32768 && value <= 65535, label + ": expected a 16-bit value.");
-    return static_cast<int16_t>(value > 32767 ? value - 65536 : value);
-}
+    bool check(bool ok, const QString &message)
+    {
+        if (!ok) {
+            require(errors != nullptr, message);
+            auto problem = *issue;
+            problem.message = message;
+            errors->push_back(problem);
+        }
+        return ok;
+    }
 
-int16_t tile(int value, const QString &label)
-{
-    // Original Duke 3D BUILD.H defines MAXTILES as 6144.
-    require(value >= 0 && value < 6144, label + ": choose a Duke 3D texture (0–6143).");
-    return static_cast<int16_t>(value);
-}
+    template<typename T> T number(qreal value, const QString &label)
+    {
+        const double rounded = std::round(value);
+        if (!check(std::isfinite(rounded) && rounded >= std::numeric_limits<T>::lowest()
+                && rounded <= std::numeric_limits<T>::max(), label + ": value is outside the Build field range.")) { return {}; }
+        return static_cast<T>(rounded);
+    }
 
-int16_t angle(qreal degrees, const QString &label)
-{
-    require(std::isfinite(degrees), label + ": angle must be finite.");
-    double wrapped = std::fmod(degrees, 360.0);
-    if (wrapped < 0) wrapped += 360;
-    return static_cast<int16_t>(std::lround(wrapped * 2048.0 / 360.0) % 2048);
-}
+    int16_t bits(int value, const QString &label)
+    {
+        if (!check(value >= -32768 && value <= 65535, label + ": expected a 16-bit value.")) { return {}; }
+        return static_cast<int16_t>(value > 32767 ? value - 65536 : value);
+    }
+
+    int16_t tile(int value, const QString &label)
+    {
+        // Original Duke 3D BUILD.H defines MAXTILES as 6144.
+        if (!check(value >= 0 && value < 6144, label + ": choose a Duke 3D texture (0–6143).")) { return {}; }
+        return static_cast<int16_t>(value);
+    }
+
+    int16_t angle(qreal degrees, const QString &label)
+    {
+        if (!check(std::isfinite(degrees), label + ": angle must be finite.")) { return {}; }
+        double wrapped = std::fmod(degrees, 360.0);
+        if (wrapped < 0) { wrapped += 360; }
+        return static_cast<int16_t>(std::lround(wrapped * 2048.0 / 360.0) % 2048);
+    }
+};
 
 // Use the rounded, exported geometry, including boundary points. An ambiguous
 // interior requires explicit geometry repair; a shared boundary uses its first
@@ -78,8 +96,10 @@ int16_t containingSector(const DukeMapFile &map, int32_t x, int32_t y, const QSt
 
 static bool buildMap(const MapDocument &document, QString &error,
                   const std::function<bool(DukeMapFile &, QString &)> &consume, MapCheckResult *issue,
-                  BuildMapValidation validation)
+                  BuildMapValidation validation, std::vector<MapCheckResult> *errors = nullptr)
 {
+    ExportChecks fields{issue, errors};
+    const auto failed = [errors] { return errors && !errors->empty(); };
     error.clear();
     using Target = MapCheckResult::Target;
     const auto target = [issue](Target kind, std::size_t id = 0, bool reversed = false) {
@@ -125,6 +145,7 @@ static bool buildMap(const MapDocument &document, QString &error,
 
         std::vector<std::array<int, 2>> sideIndices(document.walls().size(), {-1, -1});
         std::vector<int> wallOwners(wallCount, -1);
+        bool geometryReady = true;
         int nextWall = 0;
         for (std::size_t id = 0; id < sectors.size(); ++id) {
             target(Target::Sector, id);
@@ -133,34 +154,34 @@ static bool buildMap(const MapDocument &document, QString &error,
             const QString label = QString("Sector %1").arg(id);
             out.wallptr = static_cast<int16_t>(nextWall);
             out.wallnum = static_cast<int16_t>(source.walls.size());
-            out.ceilingz = number<decltype(out.ceilingz)>(source.ceilingz, label + " ceilingz");
-            out.floorz = number<decltype(out.floorz)>(source.floorz, label + " floorz");
-            out.ceilingheinum = number<decltype(out.ceilingheinum)>(source.ceilingheinum, label + " ceilingheinum");
-            out.floorheinum = number<decltype(out.floorheinum)>(source.floorheinum, label + " floorheinum");
-            out.ceilingshade = number<decltype(out.ceilingshade)>(source.ceilingshade, label + " ceilingshade");
-            out.floorshade = number<decltype(out.floorshade)>(source.floorshade, label + " floorshade");
-            out.ceilingpal = number<decltype(out.ceilingpal)>(source.ceilingpal, label + " ceilingpal");
-            out.floorpal = number<decltype(out.floorpal)>(source.floorpal, label + " floorpal");
-            out.ceilingxpanning = number<decltype(out.ceilingxpanning)>(source.ceilingxpanning, label + " ceilingxpanning");
-            out.ceilingypanning = number<decltype(out.ceilingypanning)>(source.ceilingypanning, label + " ceilingypanning");
-            out.floorxpanning = number<decltype(out.floorxpanning)>(source.floorxpanning, label + " floorxpanning");
-            out.floorypanning = number<decltype(out.floorypanning)>(source.floorypanning, label + " floorypanning");
-            out.visibility = number<decltype(out.visibility)>(source.visibility, label + " visibility");
-            out.extra = number<decltype(out.extra)>(source.extra, label + " extra");
-            out.filler = number<uint8_t>(source.filler, label + " filler");
-            out.ceilingstat = bits(source.ceilingstat, label + " ceilingstat");
-            out.floorstat = bits(source.floorstat, label + " floorstat");
-            out.lotag = bits(source.lotag, label + " lotag");
-            out.hitag = bits(source.hitag, label + " hitag");
-            out.ceilingpicnum = tile(source.ceilingTexture, label + " ceiling texture");
-            out.floorpicnum = tile(source.floorTexture, label + " floor texture");
+            out.ceilingz = fields.number<decltype(out.ceilingz)>(source.ceilingz, label + " ceilingz");
+            out.floorz = fields.number<decltype(out.floorz)>(source.floorz, label + " floorz");
+            out.ceilingheinum = fields.number<decltype(out.ceilingheinum)>(source.ceilingheinum, label + " ceilingheinum");
+            out.floorheinum = fields.number<decltype(out.floorheinum)>(source.floorheinum, label + " floorheinum");
+            out.ceilingshade = fields.number<decltype(out.ceilingshade)>(source.ceilingshade, label + " ceilingshade");
+            out.floorshade = fields.number<decltype(out.floorshade)>(source.floorshade, label + " floorshade");
+            out.ceilingpal = fields.number<decltype(out.ceilingpal)>(source.ceilingpal, label + " ceilingpal");
+            out.floorpal = fields.number<decltype(out.floorpal)>(source.floorpal, label + " floorpal");
+            out.ceilingxpanning = fields.number<decltype(out.ceilingxpanning)>(source.ceilingxpanning, label + " ceilingxpanning");
+            out.ceilingypanning = fields.number<decltype(out.ceilingypanning)>(source.ceilingypanning, label + " ceilingypanning");
+            out.floorxpanning = fields.number<decltype(out.floorxpanning)>(source.floorxpanning, label + " floorxpanning");
+            out.floorypanning = fields.number<decltype(out.floorypanning)>(source.floorypanning, label + " floorypanning");
+            out.visibility = fields.number<decltype(out.visibility)>(source.visibility, label + " visibility");
+            out.extra = fields.number<decltype(out.extra)>(source.extra, label + " extra");
+            out.filler = fields.number<uint8_t>(source.filler, label + " filler");
+            out.ceilingstat = fields.bits(source.ceilingstat, label + " ceilingstat");
+            out.floorstat = fields.bits(source.floorstat, label + " floorstat");
+            out.lotag = fields.bits(source.lotag, label + " lotag");
+            out.hitag = fields.bits(source.hitag, label + " hitag");
+            out.ceilingpicnum = fields.tile(source.ceilingTexture, label + " ceiling texture");
+            out.floorpicnum = fields.tile(source.floorTexture, label + " floor texture");
             if (source.ceilingBunch) {
                 out.ceilingstat |= 1024;
-                out.ceilingxpanning = number<uint8_t>(*source.ceilingBunch, label + " ceiling bunch");
+                out.ceilingxpanning = fields.number<uint8_t>(*source.ceilingBunch, label + " ceiling bunch");
             }
             if (source.floorBunch) {
                 out.floorstat |= 1024;
-                out.floorxpanning = number<uint8_t>(*source.floorBunch, label + " floor bunch");
+                out.floorxpanning = fields.number<uint8_t>(*source.floorBunch, label + " floor bunch");
             }
             for (std::size_t j = 0; j < source.walls.size(); ++j, ++nextWall) {
                 target(Target::Sector, id);
@@ -181,30 +202,34 @@ static bool buildMap(const MapDocument &document, QString &error,
                 auto &record = wallRecords[nextWall];
                 const QString wallLabel = QString("Line %1, sector %2").arg(wallId).arg(id);
                 const auto &position = document.vertices()[vertexId].position;
-                record.x = number<int32_t>(position.x(), wallLabel + " X");
-                record.y = number<int32_t>(position.y(), wallLabel + " Y");
+                const auto beforeVertex = errors ? errors->size() : 0;
+                record.x = fields.number<int32_t>(position.x(), wallLabel + " X");
+                record.y = fields.number<int32_t>(position.y(), wallLabel + " Y");
+                if (errors && beforeVertex != errors->size()) {
+                    geometryReady = false;
+                }
                 record.point2 = static_cast<int16_t>(out.wallptr + source.nextWallIndex(j));
                 record.nextwall = record.nextsector = -1;
-                record.picnum = tile(side.texture, wallLabel + " texture");
-                require(side.overlayTexture == -1 || (side.overlayTexture >= 0 && side.overlayTexture < 6144),
+                record.picnum = fields.tile(side.texture, wallLabel + " texture");
+                fields.check(side.overlayTexture == -1 || (side.overlayTexture >= 0 && side.overlayTexture < 6144),
                         wallLabel + ": overlay texture must be -1 (none) or a Duke 3D texture (0–6143).");
                 record.overpicnum = static_cast<int16_t>(side.overlayTexture);
-                record.shade = number<decltype(record.shade)>(side.shade, wallLabel + " shade");
-                record.pal = number<decltype(record.pal)>(side.palette, wallLabel + " palette");
-                record.xrepeat = number<decltype(record.xrepeat)>(side.xrepeat, wallLabel + " xrepeat");
-                record.yrepeat = number<decltype(record.yrepeat)>(side.yrepeat, wallLabel + " yrepeat");
-                record.xpanning = number<decltype(record.xpanning)>(side.xpanning, wallLabel + " xpanning");
-                record.ypanning = number<decltype(record.ypanning)>(side.ypanning, wallLabel + " ypanning");
-                record.extra = number<decltype(record.extra)>(side.extra, wallLabel + " extra");
-                record.cstat = bits(side.cstat, wallLabel + " cstat");
-                record.lotag = bits(side.lotag, wallLabel + " lotag");
-                record.hitag = bits(side.hitag, wallLabel + " hitag");
+                record.shade = fields.number<decltype(record.shade)>(side.shade, wallLabel + " shade");
+                record.pal = fields.number<decltype(record.pal)>(side.palette, wallLabel + " palette");
+                record.xrepeat = fields.number<decltype(record.xrepeat)>(side.xrepeat, wallLabel + " xrepeat");
+                record.yrepeat = fields.number<decltype(record.yrepeat)>(side.yrepeat, wallLabel + " yrepeat");
+                record.xpanning = fields.number<decltype(record.xpanning)>(side.xpanning, wallLabel + " xpanning");
+                record.ypanning = fields.number<decltype(record.ypanning)>(side.ypanning, wallLabel + " ypanning");
+                record.extra = fields.number<decltype(record.extra)>(side.extra, wallLabel + " extra");
+                record.cstat = fields.bits(side.cstat, wallLabel + " cstat");
+                record.lotag = fields.bits(side.lotag, wallLabel + " lotag");
+                record.hitag = fields.bits(side.hitag, wallLabel + " hitag");
             }
         }
         for (std::size_t id = 0; id < sideIndices.size(); ++id) {
             target(Target::Wall, id);
             const auto &indices = sideIndices[id];
-            require(indices[0] >= 0 || indices[1] >= 0,
+            fields.check(indices[0] >= 0 || indices[1] >= 0,
                     QString("Line %1 is not part of a closed sector.").arg(id));
             if (indices[0] < 0 || indices[1] < 0) continue;
             for (int side = 0; side < 2; ++side) {
@@ -222,6 +247,7 @@ static bool buildMap(const MapDocument &document, QString &error,
                 for (bool floor : {false, true}) {
                     const auto &link = floor ? side.downLink : side.upLink;
                     if (!link) { continue; }
+                    target(Target::Wall, w, reversed != 0);
                     require(link->wall < sideIndices.size(), "Invalid TROR wall reference.");
                     const int peer = sideIndices[link->wall][link->reversed ? 1 : 0];
                     require(peer >= 0, "TROR wall side has no sector owner.");
@@ -251,11 +277,14 @@ static bool buildMap(const MapDocument &document, QString &error,
                     }
                 }
             }
-            throw std::runtime_error(map.last_error);
+            fields.check(false, diagnostic);
         };
-        if (validation == BuildMapValidation::Strict) {
-            if (!duke_map_file_validate_vertical_sectors(&map)) libraryFailure();
-            if (!duke_map_file_validate_portals(&map)) libraryFailure();
+        // Do not classify points against incomplete or invalid geometry.
+        if (geometryReady && validation == BuildMapValidation::Strict) {
+            if (!duke_map_file_validate_vertical_sectors(&map) || !duke_map_file_validate_portals(&map)) {
+                libraryFailure();
+                geometryReady = false;
+            }
         }
         // Imported effect sprites may lie outside their sector's polygon. The
         // renderer needs a valid sector index, not strict geometric membership.
@@ -264,7 +293,14 @@ static bool buildMap(const MapDocument &document, QString &error,
             if (validation == BuildMapValidation::Preview && preferred && *preferred < sectors.size()) {
                 return static_cast<int16_t>(*preferred);
             }
-            return containingSector(map, x, y, label, preferred);
+            if (geometryReady) {
+                try {
+                    return containingSector(map, x, y, label, preferred);
+                } catch (const std::runtime_error &failure) {
+                    fields.check(false, QString::fromUtf8(failure.what()));
+                }
+            }
+            return int16_t{0};
         };
 
         for (std::size_t id = 0; id < spriteRecords.size(); ++id) {
@@ -272,41 +308,64 @@ static bool buildMap(const MapDocument &document, QString &error,
             const auto &source = document.sprites()[id];
             auto &out = spriteRecords[id];
             const QString label = QString("Sprite %1").arg(id);
-            out.x = number<int32_t>(source.position.x(), label + " X");
-            out.y = number<int32_t>(source.position.y(), label + " Y");
-            out.z = number<int32_t>(source.z, label + " Z");
-            out.ang = angle(source.angle, label);
-            out.picnum = tile(source.texture, label + " texture");
-            out.sectnum = membership(out.x, out.y, label, source.sectorId);
-            out.shade = number<decltype(out.shade)>(source.shade, label + " shade");
-            out.pal = number<decltype(out.pal)>(source.palette, label + " palette");
-            out.clipdist = number<decltype(out.clipdist)>(source.clipdist, label + " clipdist");
-            out.xrepeat = number<decltype(out.xrepeat)>(source.xrepeat, label + " xrepeat");
-            out.yrepeat = number<decltype(out.yrepeat)>(source.yrepeat, label + " yrepeat");
+            const auto beforePosition = errors ? errors->size() : 0;
+            out.x = fields.number<int32_t>(source.position.x(), label + " X");
+            out.y = fields.number<int32_t>(source.position.y(), label + " Y");
+            const bool positionValid = !errors || beforePosition == errors->size();
+            out.z = fields.number<int32_t>(source.z, label + " Z");
+            out.ang = fields.angle(source.angle, label);
+            out.picnum = fields.tile(source.texture, label + " texture");
+            if (positionValid) {
+                out.sectnum = membership(out.x, out.y, label, source.sectorId);
+            }
+            out.shade = fields.number<decltype(out.shade)>(source.shade, label + " shade");
+            out.pal = fields.number<decltype(out.pal)>(source.palette, label + " palette");
+            out.clipdist = fields.number<decltype(out.clipdist)>(source.clipdist, label + " clipdist");
+            out.xrepeat = fields.number<decltype(out.xrepeat)>(source.xrepeat, label + " xrepeat");
+            out.yrepeat = fields.number<decltype(out.yrepeat)>(source.yrepeat, label + " yrepeat");
             // EDuke32 alignment 48 is a sloped floor sprite. Its signed slope
             // occupies xoffset (low byte) and yoffset (high byte); keep both raw.
-            out.xoffset = number<decltype(out.xoffset)>(source.xoffset, label + " xoffset");
-            out.yoffset = number<decltype(out.yoffset)>(source.yoffset, label + " yoffset");
-            out.statnum = number<decltype(out.statnum)>(source.statnum, label + " statnum");
-            out.owner = number<decltype(out.owner)>(source.owner, label + " owner");
-            out.xvel = number<decltype(out.xvel)>(source.xvel, label + " xvel");
-            out.yvel = number<decltype(out.yvel)>(source.yvel, label + " yvel");
-            out.zvel = number<decltype(out.zvel)>(source.zvel, label + " zvel");
-            out.extra = number<decltype(out.extra)>(source.extra, label + " extra");
-            out.filler = number<uint8_t>(source.filler, label + " filler");
-            out.cstat = bits(source.cstat, label + " cstat");
-            out.lotag = bits(source.lotag, label + " lotag");
-            out.hitag = bits(source.hitag, label + " hitag");
+            out.xoffset = fields.number<decltype(out.xoffset)>(source.xoffset, label + " xoffset");
+            out.yoffset = fields.number<decltype(out.yoffset)>(source.yoffset, label + " yoffset");
+            out.statnum = fields.number<decltype(out.statnum)>(source.statnum, label + " statnum");
+            // libduke reports only the first invalid status during final validation.
+            if (errors) {
+                fields.check(out.statnum >= 0 && out.statnum < MAP_MAXSTATUS,
+                             label + QString(" has invalid status %1").arg(out.statnum));
+            }
+            out.owner = fields.number<decltype(out.owner)>(source.owner, label + " owner");
+            out.xvel = fields.number<decltype(out.xvel)>(source.xvel, label + " xvel");
+            out.yvel = fields.number<decltype(out.yvel)>(source.yvel, label + " yvel");
+            out.zvel = fields.number<decltype(out.zvel)>(source.zvel, label + " zvel");
+            out.extra = fields.number<decltype(out.extra)>(source.extra, label + " extra");
+            out.filler = fields.number<uint8_t>(source.filler, label + " filler");
+            out.cstat = fields.bits(source.cstat, label + " cstat");
+            out.lotag = fields.bits(source.lotag, label + " lotag");
+            out.hitag = fields.bits(source.hitag, label + " hitag");
         }
         target(Target::PlayerStart);
         const auto &start = document.playerStart();
-        map.posx = number<int32_t>(start.position.x(), "Player start X");
-        map.posy = number<int32_t>(start.position.y(), "Player start Y");
-        map.posz = number<int32_t>(start.z, "Player start Z");
-        map.ang = angle(start.angle, "Player start");
-        map.cursectnum = membership(map.posx, map.posy, "Player start", start.sectorId);
+        const auto beforeStart = errors ? errors->size() : 0;
+        map.posx = fields.number<int32_t>(start.position.x(), "Player start X");
+        map.posy = fields.number<int32_t>(start.position.y(), "Player start Y");
+        const bool startValid = !errors || beforeStart == errors->size();
+        map.posz = fields.number<int32_t>(start.z, "Player start Z");
+        map.ang = fields.angle(start.angle, "Player start");
+        if (startValid) {
+            map.cursectnum = membership(map.posx, map.posy, "Player start", start.sectorId);
+        }
+        if (failed()) {
+            // An unrelated bad sprite should not hide a player height error.
+            if (geometryReady && beforeStart == errors->size() && !duke_map_file_validate_start_position(&map)) {
+                libraryFailure();
+            }
+            return false;
+        }
         if (validation == BuildMapValidation::Strict) {
-            if (!duke_map_file_validate(&map)) libraryFailure();
+            if (!duke_map_file_validate(&map)) {
+                libraryFailure();
+                return false;
+            }
         } else if (!duke_map_file_validate_references(&map) || !duke_map_file_validate_tror(&map)) {
             libraryFailure();
         }
@@ -314,6 +373,9 @@ static bool buildMap(const MapDocument &document, QString &error,
         return consume(map, error);
     } catch (const std::exception &exception) {
         error = QString::fromUtf8(exception.what());
+        if (errors) {
+            fields.check(false, error);
+        }
         return false;
     }
 }
@@ -430,7 +492,7 @@ void inspectStarts(const DukeMapFile &map, MultiplayerTargets targets, Multiplay
 }
 }
 
-MultiplayerReport checkMultiplayer(const MapDocument &document, MultiplayerTargets targets)
+static MultiplayerReport inspectMap(const MapDocument &document, MultiplayerTargets targets, bool collect)
 {
     MultiplayerReport report;
     auto &result = report.validation;
@@ -439,12 +501,25 @@ MultiplayerReport checkMultiplayer(const MapDocument &document, MultiplayerTarge
             inspectStarts(map, targets, report);
         }
         return true;
-    }, &result, BuildMapValidation::Strict);
+    }, &result, BuildMapValidation::Strict, collect ? &report.errors : nullptr);
+    if (!report.errors.empty()) {
+        result = report.errors.front();
+    }
     if (result.valid) {
         result.target = MapCheckResult::Target::Map;
         result.message = "No errors found by Build map save validation.";
     }
     return report;
+}
+
+MultiplayerReport checkMapProblems(const MapDocument &document, MultiplayerTargets targets)
+{
+    return inspectMap(document, targets, true);
+}
+
+MultiplayerReport checkMultiplayer(const MapDocument &document, MultiplayerTargets targets)
+{
+    return inspectMap(document, targets, false);
 }
 
 MapCheckResult checkMap(const MapDocument &document)

@@ -279,6 +279,7 @@ app_sources = [
     'src/propertiespanel.cpp',
     'src/propertiespanel.h',
     'src/mainwindow.cpp',
+    'src/mapproblemswindow.cpp',
     'src/effectwindow.cpp', 'src/effectplan.cpp',
     'src/mainwindow.h',
     'src/mapdocument.cpp',

@@ -1,5 +1,6 @@
 #pragma once
 #include "mapdocument.h"
+#include "mapsave.h"
 #include <QStringList>
 #include <map>
 
@@ -12,6 +13,8 @@ struct Analysis {
     bool unknown = false;
 };
 
+/** Report suspicious standard teleporter and activation links without blocking export. */
+std::vector<MapCheckResult> warnings(const MapDocument &document);
 /** Identify standard Duke activation and effector links, including implicit multiswitch states. */
 Analysis analyze(const MapDocument &document);
 /** Allocate unused positive signed tags, keeping overlapping multiswitch ranges together. */

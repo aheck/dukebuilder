@@ -696,19 +696,14 @@ int main(int argc, char **argv)
             require(QWidget::mouseGrabber() == view && editor->document() == original
                     && MapView3DTest::selected(*view) == 0,
                     "viewport click resumes 3D after help without selecting anything");
-            bool checked3D = false;
-            QTimer responder;
-            QObject::connect(&responder, &QTimer::timeout, &window, [&] {
-                auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-                if (dialog && dialog->windowTitle() == "Check Map") {
-                    checked3D = true; dialog->button(QMessageBox::Close)->click();
-                }
-            });
-            responder.start(10);
             QTest::keyClick(view,Qt::Key_F4);
-            responder.stop();
-            require(checked3D && view->isVisible() && editor->document() == original,
-                    "Check Map works in 3D without leaving preview or changing document");
+            auto *problems = window.findChild<QDialog *>("MapProblemsWindow");
+            require(problems && problems->isVisible() && !problems->isModal()
+                    && QWidget::mouseGrabber() != view && view->isVisible() && editor->document() == original,
+                    "Check Map releases mouse look without leaving preview or changing document");
+            problems->close();
+            window.activateWindow();
+            QTest::qWait(50);
         }
         auto pixels = view->grabFramebuffer();
         require(!pixels.isNull(), "3D framebuffer");
@@ -1537,36 +1532,30 @@ int main(int argc, char **argv)
     const auto invalidSprite = checkFixture.addSprite({1024,1024});
     editor->recoverDocument(checkFixture,{});
     const auto historyCount = editor->undoStack()->count();
-    bool checkPromptSeen = false;
-    bool showIssue = true;
-    QTimer checkResponder;
-    QObject::connect(&checkResponder, &QTimer::timeout, &window, [&] {
-        auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-        if (!dialog || dialog->windowTitle() != "Check Map") return;
-        checkPromptSeen = true;
-        if (showIssue) {
-            for (auto *button : dialog->buttons()) {
-                if (button->text() == "Show in Map") { button->click(); return; }
-            }
-        }
-        dialog->button(QMessageBox::Close)->click();
-    });
-    checkResponder.start(10);
     editor->setFocus();
     QTest::keyClick(editor,Qt::Key_F4);
-    require(checkPromptSeen && editor->scene()->selectedItems().size() == 1
+    auto *problems = window.findChild<QDialog *>("MapProblemsWindow");
+    require(problems && problems->isVisible(), "F4 opens Map Problems");
+    auto *findings = problems->findChild<QTreeWidget *>();
+    require(findings && findings->topLevelItemCount() == 1, "One invalid sprite");
+    QTest::mouseClick(findings->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      findings->visualItemRect(findings->topLevelItem(0)).center());
+    require(editor->scene()->selectedItems().size() == 1
             && editor->scene()->selectedItems().front()->data(Qt::UserRole+3).toULongLong() == invalidSprite,
-            "F4 Check Map selects invalid sprite");
+            "Clicking a problem selects the invalid sprite");
     require(editor->document() == checkFixture && editor->undoStack()->count() == historyCount,
             "Check Map leaves map and history unchanged");
     auto repaired = editor->document().sprites()[invalidSprite];
     repaired.texture = 0;
     editor->setSpriteValues(invalidSprite,repaired);
-    showIssue = false;
-    checkPromptSeen = false;
+    require(!findings->isEnabled(), "Edit invalidates the report");
+    window.activateWindow();
+    QTest::qWait(50);
     QTest::keyClick(editor,Qt::Key_F4);
-    require(checkPromptSeen && checkMap(editor->document()).valid, "Check Map succeeds after repair");
-    checkResponder.stop();
+    require(findings->isEnabled() && !findings->topLevelItemCount() && checkMap(editor->document()).valid,
+            "Check Map succeeds after repair");
+    problems->close();
+    window.activateWindow();
 
     // Exercise timer writes and startup recovery without terminating this test process.
     // Destroying a window without closeEvent models an interrupted session.

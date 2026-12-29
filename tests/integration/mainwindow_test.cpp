@@ -1,3 +1,5 @@
+#include "effectchannels.h"
+#include <QTreeWidget>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QGraphicsItem>
@@ -197,28 +199,78 @@ void MainWindowTest::testMultiplayerValidation()
         }
     }
     QVERIFY(enabled);
-    bool navigated = false;
-    QTimer::singleShot(0, window.get(), [&] {
-        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-        if (!dialog) {
-            return;
-        }
-        auto *list = dialog->findChild<QListWidget *>();
-        for (auto *button : dialog->findChildren<QPushButton *>()) {
-            if (button->text() == "Show in Map" && list && list->count() == 2 && !button->isEnabled()) {
-                list->setCurrentRow(1);
-                if (button->isEnabled()) {
-                    navigated = true;
-                    button->click();
-                    return;
-                }
-            }
-        }
-        dialog->reject();
-    });
     check->trigger();
-    QVERIFY(navigated);
+    auto *dialog = window->findChild<QDialog *>("MapProblemsWindow");
+    QVERIFY(dialog && dialog->isVisible() && !dialog->isModal());
+    auto *list = dialog->findChild<QTreeWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->topLevelItemCount(), 2);
+    QCOMPARE(list->topLevelItem(0)->text(2), "Map");
+    QCOMPARE(list->topLevelItem(1)->text(1), "Multiplayer");
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      list->visualItemRect(list->topLevelItem(1)).center());
     QCOMPARE(editor->scene()->selectedItems().size(), 1);
+    QVERIFY(dialog->isVisible());
+}
+
+void MainWindowTest::testMapProblems()
+{
+    MapDocument doc;
+    QVERIFY(doc.addPolyline({{0,0}, {2048,0}, {2048,2048}, {0,2048}}, true));
+    doc.setPlayerStartPosition({256,256});
+    const auto add = [&](int tile, int low, int high) {
+        const auto id = doc.addSprite({512.0 + doc.sprites().size() * 128, 512});
+        auto sprite = doc.sprites()[id];
+        sprite.texture = tile;
+        sprite.lotag = low;
+        sprite.hitag = high;
+        doc.setSprite(id, sprite);
+    };
+    add(1, 7, 42);
+    add(2, 42, 0);
+    QCOMPARE(EffectChannels::warnings(doc).size(), 2u);
+    QVERIFY(checkMap(doc).valid);
+    add(1, 23, 42);
+    add(146, 40, 0);
+    QVERIFY(EffectChannels::warnings(doc).empty());
+    add(1, 7, 17);
+    add(-1, 0, 0);
+    editor->recoverDocument(doc, {});
+    auto *check = window->findChild<QAction *>("checkMapAction");
+    QVERIFY(check);
+    check->trigger();
+    auto *dialog = window->findChild<QDialog *>("MapProblemsWindow");
+    QVERIFY(dialog);
+    auto *list = dialog->findChild<QTreeWidget *>();
+    auto *filter = dialog->findChild<QComboBox *>();
+    QVERIFY(list && filter);
+    QCOMPARE(list->topLevelItemCount(), 2);
+    QCOMPARE(list->topLevelItem(0)->text(0), "Error");
+    QCOMPARE(list->topLevelItem(1)->text(1), "Effects");
+    filter->setCurrentText("Effect warnings");
+    QVERIFY(list->topLevelItem(0)->isHidden());
+    QVERIFY(!list->topLevelItem(1)->isHidden());
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      list->visualItemRect(list->topLevelItem(1)).center());
+    QCOMPARE(editor->scene()->selectedItems().size(), 1);
+    QVERIFY(editor->document() == doc);
+
+    auto repaired = doc.sprites().back();
+    repaired.texture = 0;
+    editor->setSpriteValues(doc.sprites().size() - 1, repaired);
+    QVERIFY(!list->isEnabled());
+    dialog->activateWindow();
+    QTRY_VERIFY(dialog->isActiveWindow());
+    QTest::keyClick(dialog, Qt::Key_F4);
+    QVERIFY(list->isEnabled());
+    QCOMPARE(list->topLevelItemCount(), 1);
+    QCOMPARE(list->topLevelItem(0)->text(0), "Warning");
+    editor->undo();
+    QVERIFY(!list->isEnabled());
+    check->trigger();
+    QCOMPARE(list->topLevelItemCount(), 2);
+    editor->newMap();
+    QVERIFY(!list->isEnabled());
 }
 
 void MainWindowTest::testLoweredCeilingGradient()
@@ -1004,6 +1056,12 @@ void MainWindowTest::testEffectPlans()
     QCOMPARE(effector.lotag, 12);
     QVERIFY(effector.sectorId == 0);
     QCOMPARE(lighting.result->sectors()[1].floorshade, 0);
+    // Only the pre-existing multiswitch is unmatched, not the new helpers.
+    for (const auto *plan : {&pair, &lighting}) {
+        const auto warnings = EffectChannels::warnings(*plan->result);
+        QCOMPARE(warnings.size(), 1u);
+        QCOMPARE(warnings.front().id, sprite);
+    }
     for (const auto *plan : {&door, &lift, &pair, &lighting}) {
         const auto check = checkMap(*plan->result);
         QVERIFY2(check.valid, qPrintable(check.message));

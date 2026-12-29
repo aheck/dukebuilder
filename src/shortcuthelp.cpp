@@ -131,7 +131,7 @@ QString content(bool threeD)
         {standard(QKeySequence::Save), "Save map."}, {standard(QKeySequence::SaveAs), "Save map as a new file."},
         {standard(QKeySequence::Undo), "Undo the last edit (an unfinished drawing is cancelled first)."},
         {"Ctrl+Y / Ctrl+Shift+Z", "Redo."},
-        {"F4", "Check Map using save validation. Show in Map selects the first reported error in 2D."},
+        {"F4", "Open or refresh Map Problems. Click a finding to inspect it in 2D."},
         {"F9", "Save and run the map in EDuke32. Configure its executable in Settings first."},
         {"Ctrl+F9 / Ctrl+Shift+F9", threeD ? "Test a temporary map from the camera position and direction."
                            : "Test a temporary map from the cursor position."},

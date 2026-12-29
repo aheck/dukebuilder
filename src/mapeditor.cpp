@@ -1793,6 +1793,9 @@ bool MapEditor::openMap(const QString &filename, QString &error, bool asUnsavedC
     m_wallSideReversed = false;
     finishPendingEdit();
     m_undoStack.clear();
+    if (documentReplaced) {
+        documentReplaced();
+    }
     m_trorLayerSeed.reset();
     m_document = std::move(loaded);
     m_editingScope.reset();
@@ -1826,6 +1829,9 @@ void MapEditor::recoverDocument(const MapDocument &document, const std::vector<Q
     cancelFloatingPaste();
     finishPendingEdit();
     m_undoStack.clear();
+    if (documentReplaced) {
+        documentReplaced();
+    }
     setMode(Mode::Draw);
     m_trorLayerSeed.reset();
     restore(Snapshot{document, Selection{{}, {}, {}, Mode::Draw, false}, std::nullopt});
@@ -1887,6 +1893,9 @@ void MapEditor::newMap()
     m_hasPreviousScope = false;
     finishPendingEdit();
     m_undoStack.clear();
+    if (documentReplaced) {
+        documentReplaced();
+    }
     cancelDrawing();
     m_trorLayerSeed.reset();
     m_document.clear();

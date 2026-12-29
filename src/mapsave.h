@@ -22,6 +22,7 @@ struct MultiplayerTargets {
 };
 
 struct MultiplayerReport {
+    std::vector<MapCheckResult> errors;
     MapCheckResult validation;
     QString summary;
     std::vector<MapCheckResult> issues;
@@ -30,6 +31,10 @@ struct MultiplayerReport {
 /** Run save validation, then inspect standard Duke starts for each requested
  * player count (zero disables that mode). Issues never prevent export. */
 MultiplayerReport checkMultiplayer(const MapDocument &document, MultiplayerTargets targets);
+
+/** Collect independent export errors and, on a valid snapshot, multiplayer advisories.
+ * Structural failures can prevent dependent checks from running. */
+MultiplayerReport checkMapProblems(const MapDocument &document, MultiplayerTargets targets = {});
 
 // Export a validated Build map: version 7 when its limits suffice, otherwise 8.
 // Failure leaves the destination intact

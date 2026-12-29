@@ -213,6 +213,8 @@ public:
     void undo();
     void redo();
     std::function<void()> documentRestored;
+    // New/open/recover can replace every ID even with an empty undo stack.
+    std::function<void()> documentReplaced;
     // Set only for the duration of a continuous 3D edit callback.
     QString continuousEditKey;
     bool canAutosave() const { return !m_referenceGesture && !(m_drawTool != DrawTool::Freeform && !m_drawingPoints.empty()) && !m_floatingPaste && !m_mouseEdit && m_editDepth == 0; }

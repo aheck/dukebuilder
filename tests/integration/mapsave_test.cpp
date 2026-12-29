@@ -236,6 +236,7 @@ private slots:
     void testOpenAndRejectMalformedMaps();
     void testImportedHole();
     void testCheckMapDiagnostics();
+    void testMultipleProblems();
     void testPreviewSpriteSizes();
     void testPreviewCrossingWalls();
     void testPreviewCollinearWalls();
@@ -929,6 +930,31 @@ void MapSaveTest::testImportedHole()
     QVERIFY2(reopenedHole.addPolyline({{3000, 0}, {4000, 0}, {4000, 1000}, {3000, 1000}}, true),
              "Continue drawing after another reload");
     files.save(reopenedHole, files.copiedPath);
+}
+
+void MapSaveTest::testMultipleProblems()
+{
+    auto doc = room();
+    auto side = doc.walls()[0].forwardSide;
+    side.texture = -1;
+    doc.setWallSide(0, false, side);
+    const auto first = doc.addSprite({0, 0});
+    const auto second = doc.addSprite({4096, 4096});
+    doc.setPlayerStartZ(1000);
+    const auto before = doc;
+    const auto report = checkMapProblems(doc, {2, 0});
+    QVERIFY(doc == before);
+    QVERIFY(!report.validation.valid);
+    QCOMPARE(report.validation.message, checkMap(doc).message);
+    QVERIFY(report.issues.empty());
+    QCOMPARE(report.errors.size(), 5u);
+    QCOMPARE(report.errors[0].target, MapCheckResult::Target::Wall);
+    QCOMPARE(report.errors[1].id, first);
+    QCOMPARE(report.errors[2].id, second);
+    QCOMPARE(report.errors[3].id, second);
+    QCOMPARE(report.errors[4].target, MapCheckResult::Target::PlayerStart);
+    doc.setSpriteTexture(first, 1);
+    QCOMPARE(checkMapProblems(doc).errors.size(), 4u);
 }
 
 void MapSaveTest::testCheckMapDiagnostics()
