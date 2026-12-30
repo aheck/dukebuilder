@@ -76,10 +76,17 @@ void ToolbarIconEngine::paint(QPainter *painter, const QRect &rect, QIcon::Mode 
         painter->drawRect(QRectF(7, 13, 10, 8));
         painter->drawLine(QPointF(10, 17), QPointF(14, 17));
     } else if (m_symbol == ToolbarSymbol::Stairs) {
-        painter->setBrush(accent);
-        painter->drawPolygon(QPolygonF{{2,21},{2,16},{8,16},{8,10},{14,10},{14,4},{21,4},{21,21}});
-        painter->drawLine(3,10,9,4);
-        painter->drawPolyline(QPolygonF{{4,4},{9,4},{9,9}});
+        // Show the treads in perspective to distinguish stairs from gradient profiles.
+        for (int step = 0; step < 3; ++step) {
+            const qreal left = 6 - 2 * step;
+            const qreal right = 18 + 2 * step;
+            painter->setBrush(accent);
+            painter->drawPolygon(QPolygonF{{left, 6}, {right, 6},
+                                           {right - 2, 3}, {left + 2, 3}});
+            painter->setBrush(palette.color(group, QPalette::Button));
+            painter->drawRect(QRectF(left, 6, right - left, 3));
+            painter->translate(0, 6);
+        }
     } else if (m_symbol == ToolbarSymbol::FloorGradient || m_symbol == ToolbarSymbol::CeilingGradient) {
         // The filled side of the stair profile distinguishes floor from ceiling.
         if (m_symbol == ToolbarSymbol::CeilingGradient) {
