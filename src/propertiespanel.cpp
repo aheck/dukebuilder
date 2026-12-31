@@ -291,7 +291,7 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
             combo->addItem(label, id);
         }
         if (property == MapEditor::Property::Lotag && combo->findData(value) < 0) {
-            combo->addItem(QString("Custom (%1)").arg(value), value);
+            combo->addItem(QString("Custom (%1)").arg(static_cast<quint16>(value)), value);
         }
         combo->setCurrentIndex(combo->findData(value));
         m_propertiesControl->setItemWidget(row, 1, combo);
@@ -364,12 +364,12 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                  {{1,"Blocking"},{2,"Swap bottom texture"},{4,"Align to bottom"},
                   {8,"Flip X"},{16,"Masked"},{32,"One-way"},{64,"Block hitscan"},
                   {128,"Translucent"},{256,"Flip Y"},{512,"Reverse translucency"}});
-        addProperty("Hitag", QString::number(values.hitag), MapEditor::Property::Hitag);
+        addProperty("Hitag", QString::number(static_cast<quint16>(values.hitag)), MapEditor::Property::Hitag);
 
         if (values.upLink) {
             new QTreeWidgetItem(m_propertiesControl, {"TROR upper wall", QString("%1 (%2)").arg(values.upLink->wall).arg(values.upLink->reversed ? "back" : "front")});
         } else {
-            addProperty("Lotag", QString::number(values.lotag), MapEditor::Property::WallLotag);
+            addProperty("Lotag", QString::number(static_cast<quint16>(values.lotag)), MapEditor::Property::WallLotag);
             m_propertiesControl->openPersistentEditor(
                 m_propertiesControl->topLevelItem(m_propertiesControl->topLevelItemCount() - 1), 1);
         }
@@ -424,8 +424,8 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
                            MapEditor::Property::FloorTexture);
         addTextureProperty("Ceiling texture", sector.ceilingTexture,
                            MapEditor::Property::CeilingTexture);
-        addProperty("Hitag", QString::number(sector.hitag), MapEditor::Property::Hitag);
-        addProperty("Lotag", QString::number(sector.lotag), MapEditor::Property::SectorLotag);
+        addProperty("Hitag", QString::number(static_cast<quint16>(sector.hitag)), MapEditor::Property::Hitag);
+        addProperty("Lotag", QString::number(static_cast<quint16>(sector.lotag)), MapEditor::Property::SectorLotag);
         m_propertiesControl->openPersistentEditor(
             m_propertiesControl->topLevelItem(
                 m_propertiesControl->topLevelItemCount() - 1), 1);
@@ -546,12 +546,12 @@ void PropertiesPanel::setProperties(std::optional<MapEditor::SelectionProperties
     }
 
     if (properties->hitag) {
-        addProperty("Hitag", QString::number(*properties->hitag),
+        addProperty("Hitag", QString::number(static_cast<quint16>(*properties->hitag)),
                     MapEditor::Property::Hitag);
     }
 
     if (properties->lotag) {
-        auto *row = addProperty("Lotag", QString::number(*properties->lotag),
+        auto *row = addProperty("Lotag", QString::number(static_cast<quint16>(*properties->lotag)),
                                 MapEditor::Property::Lotag);
         const int tile = properties->texture.value_or(-1);
         row->setData(0, Qt::UserRole + 2, tile);

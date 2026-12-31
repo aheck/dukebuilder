@@ -76,8 +76,8 @@ inline SpriteLotags spriteLotags(int tile)
         break;
     }
     if (isSwitchTile(tile)) {
-        return {"Switch: activation channel matching activators/effects. Multiswitch states use consecutive channels. -1 (65535) ends the level.",
-                {{0, "Inactive switch"}, {-1, "End level (65535)"}}};
+        return {"Switch: activation channel matching activators/effects. Multiswitch states use consecutive channels. 65535 (-1) ends the level.",
+                {{0, "Inactive switch"}, {-1, "End level"}}};
     }
     return {"No known lotag preset for this tile. Meaning depends on the sprite and game scripts.", {}};
 }

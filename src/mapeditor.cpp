@@ -1267,6 +1267,11 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
     const auto integer = [value](int low, int high) {
         return static_cast<int>(std::round(std::clamp(value, qreal(low), qreal(high))));
     };
+    // Hitags and wall/sprite lotags are signed internally but displayed as unsigned.
+    const auto signedTag = [&integer]() {
+        const int tag = integer(-32768, 65535);
+        return tag > 32767 ? tag - 65536 : tag;
+    };
     QGraphicsItem *selectedItem = m_scene->selectedItems().front();
     if (m_mode == Mode::Lines) {
         if (!dynamic_cast<WallItem *>(selectedItem)) {
@@ -1318,10 +1323,10 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
             side.cstat = integer(0, 65535);
             break;
         case Property::Hitag:
-            side.hitag = integer(-32768, 32767);
+            side.hitag = signedTag();
             break;
         case Property::WallLotag:
-            side.lotag = integer(-32768, 32767);
+            side.lotag = signedTag();
             break;
         case Property::Extra:
             side.extra = integer(-32768, 32767);
@@ -1417,7 +1422,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
         }
         switch (property) {
         case Property::Hitag:
-            m_document.setSectorHitag(sectorId, static_cast<int>(std::round(std::clamp(value, -32768.0, 32767.0))));
+            m_document.setSectorHitag(sectorId, signedTag());
             break;
         case Property::SectorLotag: {
             int tag = static_cast<int>(std::round(std::clamp(value, -32768.0, 65535.0)));
@@ -1605,7 +1610,7 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
             break;
         case Property::Hitag:
         case Property::Lotag: {
-            const int tag = static_cast<int>(std::round(std::clamp(value, -32768.0, 32767.0)));
+            const int tag = signedTag();
             if (property == Property::Hitag) {
                 m_document.setSpriteHitag(spriteId, tag);
             } else {
@@ -3473,7 +3478,7 @@ void MapEditor::paintEffectPreview(QPainter *painter) const
         painter->setPen(cosmeticPen(green, 2));
         painter->setBrush(QColor(10, 40, 30, 210));
         painter->drawEllipse(QPointF(), 7, 7);
-        const QString label = sprite.texture == 1 ? QString("SE %1").arg(sprite.lotag) : "Switch";
+        const QString label = sprite.texture == 1 ? QString("SE %1").arg(static_cast<quint16>(sprite.lotag)) : "Switch";
         const QRect box(10, -26, painter->fontMetrics().horizontalAdvance(label) + 10, 22);
         painter->fillRect(box, QColor(0, 0, 0, 210));
         painter->drawText(box, Qt::AlignCenter, label);

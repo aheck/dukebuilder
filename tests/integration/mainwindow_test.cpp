@@ -98,6 +98,73 @@ void MainWindowTest::cleanup()
     QDir().rmpath(directory);
 }
 
+void MainWindowTest::testUnsignedTags()
+{
+    auto map = editor->document();
+    const auto sprite = map.addSprite({512, 512});
+    map.setSpriteTexture(sprite, 142);
+    editor->recoverDocument(map, {});
+    auto *tree = window->findChild<QTreeWidget *>("PropertiesControl");
+    QVERIFY(tree);
+    const auto editTags = [&](MapEditor::Mode mode, QPointF point, QString input, QString expected,
+                              QString hitag, QString expectedHitag) {
+        editor->setMode(mode);
+        QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::NoModifier, editor->mapFromScene(point));
+        const auto rows = tree->findItems("Lotag", Qt::MatchExactly | Qt::MatchRecursive);
+        QCOMPARE(rows.size(), 1);
+        auto *combo = qobject_cast<QComboBox *>(tree->itemWidget(rows.first(), 1));
+        QVERIFY(combo);
+        combo->setEditText(input);
+        combo->lineEdit()->editingFinished();
+        // The property commit queues a second update to rebuild the sprite panel.
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        const auto updated = tree->findItems("Lotag", Qt::MatchExactly | Qt::MatchRecursive);
+        QCOMPARE(updated.size(), 1);
+        QCOMPARE(updated.first()->text(1), expected);
+        auto *display = qobject_cast<QComboBox *>(tree->itemWidget(updated.first(), 1));
+        QVERIFY(display);
+        QCOMPARE(display->currentText().section(" - ", 0, 0), expected);
+
+        // Hitags use a plain text editor instead of the lotag preset combo.
+        const auto highRows = tree->findItems("Hitag", Qt::MatchExactly | Qt::MatchRecursive);
+        QCOMPARE(highRows.size(), 1);
+        tree->openPersistentEditor(highRows.first(), 1);
+        auto *line = qobject_cast<QLineEdit *>(tree->itemWidget(highRows.first(), 1));
+        QVERIFY(line);
+        const auto index = tree->indexFromItem(highRows.first(), 1);
+        line->setText("65536");
+        tree->itemDelegate()->setModelData(line, tree->model(), index);
+        QCOMPARE(line->text(), "0");
+        line->setText(hitag);
+        tree->itemDelegate()->setModelData(line, tree->model(), index);
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        const auto updatedHigh = tree->findItems("Hitag", Qt::MatchExactly | Qt::MatchRecursive);
+        QCOMPARE(updatedHigh.size(), 1);
+        QCOMPARE(updatedHigh.first()->text(1), expectedHitag);
+    };
+
+    editTags(MapEditor::Mode::Sprites, {512, 512}, "65535", "65535", "65535", "65535");
+    editTags(MapEditor::Mode::Lines, {512, 0}, "32768", "32768", "-1", "65535");
+    editTags(MapEditor::Mode::Sectors, {256, 256}, "-1", "65535", "32768", "32768");
+
+    // Signed fields must retain the same bits on disk.
+    const auto path = settings.filePath("unsigned-tags.map");
+    QString error;
+    QVERIFY2(saveBuildMap(editor->document(), path, error), qPrintable(error));
+    MapDocument loaded;
+    QVERIFY2(loaded.openMap(path, error), qPrintable(error));
+    QCOMPARE(loaded.sprites().at(sprite).lotag, -1);
+    QCOMPARE(loaded.sprites().at(sprite).hitag, -1);
+    QCOMPARE(loaded.sectors().front().hitag, -32768);
+    QCOMPARE(loaded.sectors().front().lotag, 65535);
+    QVERIFY(std::any_of(loaded.walls().begin(), loaded.walls().end(), [](const auto &wall) {
+        return (wall.forwardSide.lotag == -32768 && wall.forwardSide.hitag == -1)
+            || (wall.reverseSide.lotag == -32768 && wall.reverseSide.hitag == -1);
+    }));
+}
+
 void MainWindowTest::testStartingPoints()
 {
     auto *button = window->findChild<QToolButton *>("addStartingPointButton");

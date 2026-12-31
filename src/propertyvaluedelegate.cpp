@@ -39,13 +39,13 @@ QWidget *PropertyValueDelegate::createEditor(QWidget *parent, const QStyleOption
             // https://github.com/jonof/jfduke3d/blob/master/src/sector.c
             editor->setToolTip("Wall lotags depend on the texture: switches, doors and "
                                "forcefields use matching channel numbers; mirrors use sound IDs. "
-                               "Enter -32768 to 32767, or 65535 for an exit switch.");
+                               "Enter 0 to 65535 (exit switch), or a signed 16-bit value.");
             editor->addItem("0 - No tag", 0);
             editor->addItem("1 - Channel 1 (switch / door / forcefield example)", 1);
             editor->addItem("252 - Mirror: play sound 252 on use", 252);
-            editor->addItem("-1 (65535) - Switch / door: end level", -1);
+            editor->addItem("65535 - Switch / door: end level", 65535);
         } else if (property == MapEditor::Property::SectorLotag) {
-            editor->setToolTip("Duke 3D sector lotags. Enter an integer from 0 to 65535. "
+            editor->setToolTip("Duke 3D sector lotags. Enter 0 to 65535, or a signed 16-bit value. "
                                "For a one-time sound, enter 10000 + sound ID (10xxx).");
             for (const auto &entry : sectorLotags) {
                 editor->addItem(QString::number(entry.tag) + " - " + entry.meaning,
@@ -56,10 +56,11 @@ QWidget *PropertyValueDelegate::createEditor(QWidget *parent, const QStyleOption
             const auto tags = spriteLotags(tile.isValid() ? tile.toInt() : -1);
             editor->setToolTip(QString::fromUtf8(tags.description)
                 + " Standard Duke 3D / Atomic meanings; mods may redefine them. "
-                  "Enter -32768 to 32767, or 65535 as an alias for -1.");
+                  "Enter 0 to 65535, or a signed 16-bit value.");
             editor->lineEdit()->setPlaceholderText("Enter lotag");
             for (const auto &entry : tags.presets) {
-                editor->addItem(QString::number(entry.tag) + " - " + entry.meaning, entry.tag);
+                const int tag = static_cast<quint16>(entry.tag);
+                editor->addItem(QString::number(tag) + " - " + entry.meaning, tag);
             }
         }
         const auto commit = [this, editor, index = QPersistentModelIndex(index)] {
@@ -137,21 +138,20 @@ void PropertyValueDelegate::setEditorData(QWidget *editor, const QModelIndex &in
 void PropertyValueDelegate::setModelData(QWidget *editor, QAbstractItemModel *model,
                   const QModelIndex &index) const
 {
-    if (auto *lotagEditor = dynamic_cast<QComboBox *>(editor)) {
-        const QString text = lotagEditor->currentText().trimmed();
-        const int entry = lotagEditor->findText(text, Qt::MatchExactly);
+    const auto property = static_cast<MapEditor::Property>(index.siblingAtColumn(0).data(Qt::UserRole).toInt());
+    auto *lotagEditor = dynamic_cast<QComboBox *>(editor);
+    if (lotagEditor || property == MapEditor::Property::Hitag) {
+        const QString text = lotagEditor ? lotagEditor->currentText().trimmed()
+                                         : editor->property("text").toString().trimmed();
+        const int entry = lotagEditor ? lotagEditor->findText(text, Qt::MatchExactly) : -1;
         bool valid = false;
-        int tag = entry >= 0 ? lotagEditor->itemData(entry).toInt(&valid)
-                                   : text.toInt(&valid);
-        const auto property = static_cast<MapEditor::Property>(
-            index.siblingAtColumn(0).data(Qt::UserRole).toInt());
-        if ((property == MapEditor::Property::WallLotag
-             || property == MapEditor::Property::Lotag) && tag == 65535) {
-            tag = -1;
-        }
-        const int maximum = property == MapEditor::Property::SectorLotag ? 65535 : 32767;
-        if (valid && tag >= -32768 && tag <= maximum) {
-            model->setData(index, QString::number(tag), Qt::EditRole);
+        const int tag = entry >= 0 ? lotagEditor->itemData(entry).toInt(&valid) : text.toInt(&valid);
+        if (valid && tag >= -32768 && tag <= 65535) {
+            model->setData(index, QString::number(static_cast<quint16>(tag)), Qt::EditRole);
+            // Normalize signed aliases even if the underlying value did not change.
+            if (tag < 0) {
+                setEditorData(editor, index);
+            }
         } else {
             setEditorData(editor, index);
         }

@@ -412,7 +412,7 @@ void inspectStarts(const DukeMapFile &map, MultiplayerTargets targets, Multiplay
         const auto id = static_cast<std::size_t>(i);
         if (mode < 0 || mode > 1) {
             report.issues.push_back({false, QString("Warning: Sprite %1 has unsupported APLAYER lotag %2.")
-                .arg(i).arg(mode), Target::Sprite, id});
+                .arg(i).arg(static_cast<quint16>(mode)), Target::Sprite, id});
         } else if (requested[mode]) {
             ++counts[mode];
             starts.push_back({QPointF(sprite.x, sprite.y), sprite.sectnum, sprite.z, mode, id,

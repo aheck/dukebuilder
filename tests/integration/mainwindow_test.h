@@ -21,6 +21,7 @@ private slots:
     void initTestCase();
     void init();
     void cleanup();
+    void testUnsignedTags();
     void testStartingPoints();
     void testEffectCreation();
     void testEffectPlans();
