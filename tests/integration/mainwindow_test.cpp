@@ -1,4 +1,6 @@
 #include <QStatusBar>
+#include <QScreen>
+#include <QWindow>
 #include "effectchannels.h"
 #include <QTreeWidget>
 #include <QDialog>
@@ -96,6 +98,44 @@ void MainWindowTest::cleanup()
         QVERIFY(QFile::remove(path));
     }
     QDir().rmpath(directory);
+}
+
+void MainWindowTest::testFullScreenResolutionChange()
+{
+    auto *handle = window->windowHandle();
+    QVERIFY(handle);
+    auto *monitor = handle->screen();
+    const auto desktop = monitor->geometry();
+    window->showMaximized();
+    window->setWindowState(window->windowState() | Qt::WindowFullScreen);
+    QCoreApplication::processEvents();
+
+    // Simulate the stale window size after a game restores the desktop mode.
+    handle->resize(desktop.size() / 2);
+    QVERIFY(handle->geometry() != desktop);
+    emit monitor->geometryChanged(desktop);
+    QTRY_COMPARE(handle->geometry(), desktop);
+    QVERIFY(window->isFullScreen());
+
+    // A late resize can also be corrected when the detached game gives focus back.
+    handle->resize(desktop.size() / 2);
+    emit qApp->focusWindowChanged(handle);
+    QTRY_COMPARE(handle->geometry(), desktop);
+    QVERIFY(window->isFullScreen());
+
+    // Leaving fullscreen before a queued notification must still restore maximized mode.
+    emit monitor->geometryChanged(desktop);
+    window->setWindowState(window->windowState() & ~Qt::WindowFullScreen);
+    QCoreApplication::processEvents();
+    QVERIFY(window->isMaximized());
+    QVERIFY(!window->isFullScreen());
+
+    window->showNormal();
+    QCoreApplication::processEvents();
+    const auto normal = handle->geometry();
+    emit monitor->geometryChanged(desktop);
+    QCoreApplication::processEvents();
+    QCOMPARE(handle->geometry(), normal);
 }
 
 void MainWindowTest::testUnsignedTags()

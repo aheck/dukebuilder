@@ -45,6 +45,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QProcess>
+#include <QScreen>
 #include <QSettings>
 #include <QStatusBar>
 #include <QSignalBlocker>
@@ -1301,6 +1302,33 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_fullScreenAction, &QAction::triggered, this, [this](bool enabled) {
         // Preserve the maximized state when leaving full screen.
         setWindowState(windowState().setFlag(Qt::WindowFullScreen, enabled));
+    });
+
+    // A fullscreen game can leave our borderless window at the game's resolution.
+    // Focus and desktop resolution can return in either order. Read the current
+    // monitor after Qt has processed the notification, including its desktop offset.
+    const auto fitFullScreen = [this] {
+        auto *handle = windowHandle();
+        if (!handle || !isVisible() || !isFullScreen() || isMinimized() || !handle->screen()) {
+            return;
+        }
+        const QRect bounds = handle->screen()->geometry();
+        if (bounds.isValid() && handle->geometry() != bounds) {
+            // QWidget::setGeometry would clear the fullscreen and maximized states.
+            handle->setGeometry(bounds);
+        }
+    };
+    const auto watchScreen = [this, fitFullScreen](QScreen *monitor) {
+        connect(monitor, &QScreen::geometryChanged, this, fitFullScreen, Qt::QueuedConnection);
+    };
+    for (auto *monitor : QGuiApplication::screens()) {
+        watchScreen(monitor);
+    }
+    connect(qApp, &QGuiApplication::screenAdded, this, watchScreen);
+    connect(qApp, &QGuiApplication::focusWindowChanged, this, [this, fitFullScreen](QWindow *focused) {
+        if (focused && focused == windowHandle()) {
+            QTimer::singleShot(0, this, fitFullScreen);
+        }
     });
 
     auto *helpMenu = menuBar()->addMenu("&Help");
