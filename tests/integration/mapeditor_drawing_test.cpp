@@ -930,10 +930,10 @@ void MapEditorDrawingTest::testEditOverlappingSectors()
     QCOMPARE(fieldCount, 2);
     QVERIFY2(heightPrompted && editor.document() == stacked && editor.undoStack()->count() == 0,
              "Height filtering is view state, not a map edit");
-    ui.click({0, 0});
-    // Scope makes coincident vertex selection unambiguous
-    QCOMPARE(editor.scene()->selectedItems().size(), 1);
+    // The first right-drag should select and move only the editable vertex.
+    QVERIFY(editor.scene()->selectedItems().isEmpty());
     ui.drag({0, 0}, {-256, 0});
+    QCOMPARE(editor.scene()->selectedItems().size(), 1);
     QVERIFY2(editor.document().sectors()[0] == stacked.sectors()[0], "Dragging upper geometry keeps lower boundary");
     for (auto v : stacked.sectors()[0].vertices) {
         QVERIFY2(editor.document().vertices()[v] == stacked.vertices()[v],

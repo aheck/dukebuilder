@@ -4134,7 +4134,12 @@ void MapEditor::mousePressEvent(QMouseEvent *event)
                 break;
             }
         }
-        if (vertex && vertex->isSelected()) {
+        if (vertex) {
+            // Keep the group when dragging a selected vertex, otherwise move only the hit vertex.
+            if (!vertex->isSelected()) {
+                m_scene->clearSelection();
+                vertex->setSelected(true);
+            }
             m_vertexDragDocument = m_document;
             m_draggingVertices = true;
             m_vertexDragStart = mapToScene(event->position().toPoint());
