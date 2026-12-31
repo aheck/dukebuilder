@@ -731,6 +731,10 @@ void MapSaveTest::testMissingOverlay()
     MapSaveFixture files;
     MapDocument withoutOverlay = room();
     auto plainSide = withoutOverlay.walls()[0].forwardSide;
+    QCOMPARE(plainSide.overlayTexture, 0);
+    QCOMPARE(plainSide.cstat & 16, 0);
+
+    // Explicitly missing overlays in existing maps must still round-trip unchanged.
     plainSide.overlayTexture = -1;
     plainSide.cstat &= ~16;
     withoutOverlay.setWallSide(0, false, plainSide);

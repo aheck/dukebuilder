@@ -1135,8 +1135,10 @@ void MapView3D::showSurfaceContextMenu(const QPoint &globalPosition)
         changeMaskedTexture = menu.addAction("Change Masked Texture...");
         changeMaskedTexture->setEnabled(supportsMaskedTexture);
         removeMaskedTexture = menu.addAction("Remove Masked Texture");
-        removeMaskedTexture->setEnabled(supportsMaskedTexture
-            && (side.overlayTexture >= 0 || (side.cstat & 16)));
+        // Tile zero is also a valid texture when masking is enabled.
+        const bool maskingEnabled = (side.cstat & 16) != 0;
+        const bool hasMaskedTexture = side.overlayTexture > 0 || (side.overlayTexture == 0 && maskingEnabled);
+        removeMaskedTexture->setEnabled(supportsMaskedTexture && (hasMaskedTexture || maskingEnabled));
         auto *renderMaskedMenu = menu.addMenu("Render Masked Texture From");
         renderMaskedThisSide = renderMaskedMenu->addAction("This Side Only");
         renderMaskedBothSides = renderMaskedMenu->addAction("Both Sides");
@@ -1145,7 +1147,6 @@ void MapView3D::showSurfaceContextMenu(const QPoint &globalPosition)
         maskedRenderMode.addAction(renderMaskedThisSide);
         maskedRenderMode.addAction(renderMaskedBothSides);
         const auto &oppositeSide = target->reversed ? wall.forwardSide : wall.reverseSide;
-        const bool hasMaskedTexture = side.overlayTexture >= 0;
         renderMaskedThisSide->setEnabled(supportsMaskedTexture && hasMaskedTexture);
         renderMaskedBothSides->setEnabled(supportsMaskedTexture && hasMaskedTexture);
         renderMaskedThisSide->setChecked((side.cstat & 16) && !(oppositeSide.cstat & 16));
@@ -1203,7 +1204,7 @@ void MapView3D::showSurfaceContextMenu(const QPoint &globalPosition)
         auto candidate = m_snapshot;
         const auto &wall = candidate.walls()[target->id];
         auto side = target->reversed ? wall.reverseSide : wall.forwardSide;
-        side.overlayTexture = -1;
+        side.overlayTexture = 0;
         side.cstat &= ~16;
         candidate.setWallSide(target->id, target->reversed, side);
         commitSurfaceEdit(std::move(candidate), "Remove masked texture");

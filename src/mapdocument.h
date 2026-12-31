@@ -34,7 +34,8 @@ public:
     struct WallSide {
         bool operator==(const WallSide &other) const;
         int texture = 0;
-        int overlayTexture = -1;
+        // Duke 3D expects zero on plain walls behind nuke buttons.
+        int overlayTexture = 0;
         int shade = 0;
         int palette = 0;
         int xrepeat = 8;
