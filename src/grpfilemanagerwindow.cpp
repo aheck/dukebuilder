@@ -402,15 +402,15 @@ bool GrpFileManagerWindow::loadArchive(const QString &path)
     members.reserve(archive->header.entry_count);
     for (uint32_t index = 0; index < archive->header.entry_count; ++index) {
         auto *entry = duke_grp_get_entry_by_index(archive.get(), index);
-        void *data = nullptr;
+        void *memberBytes = nullptr;
         size_t size;
-        const bool sizeRead = duke_grp_get_file_data_by_index(archive.get(), index, &data, &size);
+        const bool sizeRead = duke_grp_get_file_data_by_index(archive.get(), index, &memberBytes, &size);
         if (!entry || !sizeRead) {
             showError(errorText("Unable to read entries from GRP file", path));
             return false;
         }
         members.push_back({QString::fromLocal8Bit(entry->filename),
-                           QByteArray(static_cast<const char *>(data),
+                           QByteArray(static_cast<const char *>(memberBytes),
                                       static_cast<qsizetype>(size)), m_nextMemberId++});
     }
     *m_members = std::move(members);
@@ -509,20 +509,20 @@ bool GrpFileManagerWindow::appendFiles(const QStringList &paths)
             showError(errorText("Unable to read file", path));
             return false;
         }
-        const QByteArray data = input.readAll();
+        const QByteArray memberBytes = input.readAll();
         if (input.error() != QFileDevice::NoError) {
             showError(errorText("Unable to read file", path));
             return false;
         }
-        if (static_cast<quint64>(data.size()) > UINT32_MAX) {
+        if (static_cast<quint64>(memberBytes.size()) > UINT32_MAX) {
             showError("GRP files cannot contain members larger than 4 GiB.");
             return false;
         }
         if (existing != updated.end()) {
-            changed = changed || existing->data != data;
-            existing->data = data;
+            changed = changed || existing->data != memberBytes;
+            existing->data = memberBytes;
         } else {
-            updated.push_back({name, data, m_nextMemberId++});
+            updated.push_back({name, memberBytes, m_nextMemberId++});
             changed = true;
         }
     }
@@ -540,18 +540,18 @@ bool GrpFileManagerWindow::replaceSelected(const QString &path)
         showError(errorText("Unable to read file", path));
         return false;
     }
-    const QByteArray data = input.readAll();
+    const QByteArray memberBytes = input.readAll();
     if (input.error() != QFileDevice::NoError) {
         showError(errorText("Unable to read file", path));
         return false;
     }
-    if (static_cast<quint64>(data.size()) > UINT32_MAX) {
+    if (static_cast<quint64>(memberBytes.size()) > UINT32_MAX) {
         showError("GRP files cannot contain members larger than 4 GiB.");
         return false;
     }
     const int row = m_files->indexOfTopLevelItem(m_files->selectedItems().front());
     auto updated = *m_members;
-    updated[static_cast<size_t>(row)].data = data;
+    updated[static_cast<size_t>(row)].data = memberBytes;
     commitEdit(std::move(updated), "Replace file");
     return true;
 }

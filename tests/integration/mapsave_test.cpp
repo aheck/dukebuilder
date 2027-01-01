@@ -865,7 +865,7 @@ void MapSaveTest::testOpenAndRejectMalformedMaps()
     // The v7 header is 22 bytes, followed by 40-byte sectors and a wall count.
     const int firstWall = 22 + 40 * 2 + 2;
     modified = bytes;
-    modified[firstWall + 8] = char(0xff);
+    modified[firstWall + 8] = '\xff';
     modified[firstWall + 9] = char(0x7f);
     rejectModifiedMap(modified, "Reject out-of-range next-point link");
     modified = bytes;

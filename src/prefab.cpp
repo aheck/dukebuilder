@@ -133,8 +133,8 @@ void validate(const MapDocument &doc)
     for (size_t i = 0; i < doc.walls().size(); ++i) {
         const auto &w = doc.walls()[i];
         require((w.forwardSector || w.reverseSector) &&
-                seen.count({i, false}) == w.forwardSector.has_value() &&
-                seen.count({i, true}) == w.reverseSector.has_value());
+                (seen.count({i, false}) != 0) == w.forwardSector.has_value() &&
+                (seen.count({i, true}) != 0) == w.reverseSector.has_value());
         for (const auto *side : {&w.forwardSide, &w.reverseSide}) {
             for (auto link : {side->upLink, side->downLink}) {
                 require(!link || link->wall < doc.walls().size());

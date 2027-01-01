@@ -760,12 +760,12 @@ public:
     }
     std::size_t bytes() const
     {
-        const auto size = [](const MapDocument &d) {
-            std::size_t n = sizeof(d) + d.vertices().size() * sizeof(MapDocument::Vertex)
-                            + d.walls().size() * sizeof(MapDocument::Wall)
-                            + d.sectors().size() * sizeof(MapDocument::Sector)
-                            + d.sprites().size() * sizeof(MapDocument::Sprite);
-            for (const auto &s : d.sectors()) {
+        const auto size = [](const MapDocument &document) {
+            std::size_t n = sizeof(document) + document.vertices().size() * sizeof(MapDocument::Vertex)
+                            + document.walls().size() * sizeof(MapDocument::Wall)
+                            + document.sectors().size() * sizeof(MapDocument::Sector)
+                            + document.sprites().size() * sizeof(MapDocument::Sprite);
+            for (const auto &s : document.sectors()) {
                 n += (s.walls.size() + s.vertices.size() + s.loopStarts.size()) * sizeof(std::size_t);
             }
             return n;
@@ -1290,9 +1290,6 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
             reversed = !reversed;
         }
         auto side = reversed ? wall.reverseSide : wall.forwardSide;
-        const auto integer = [value](int low, int high) {
-            return static_cast<int>(std::round(std::clamp(value, qreal(low), qreal(high))));
-        };
         switch (property) {
         case Property::Texture:
         case Property::OppositeTexture:
@@ -1576,9 +1573,9 @@ void MapEditor::setSelectedProperty(Property property, qreal value)
                     m_spriteTextures.insert(key, image);
                 }
                 for (QGraphicsItem *item : m_scene->items()) {
-                    auto *spriteItem = dynamic_cast<SpriteItem *>(item);
-                    if (spriteItem && item->data(spriteIdRole).toULongLong() == spriteId) {
-                        spriteItem->setTexture(image);
+                    auto *matchingSprite = dynamic_cast<SpriteItem *>(item);
+                    if (matchingSprite && item->data(spriteIdRole).toULongLong() == spriteId) {
+                        matchingSprite->setTexture(image);
                         break;
                     }
                 }

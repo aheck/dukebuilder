@@ -963,7 +963,7 @@ void MapDocumentTest::testRemoveEachRectangleWall()
     auto rectangle = createRectangularRoom(100, 100);
     for (MapDocument::WallId id = 0; id < 4; ++id) {
         auto side = rectangle.walls()[id].forwardSide;
-        side.texture = 100 + id;
+        side.texture = 100 + static_cast<int>(id);
         rectangle.setWallSide(id, false, side);
     }
     rectangle.removeWalls({deleted});

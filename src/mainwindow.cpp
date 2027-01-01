@@ -818,9 +818,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(grpFileManagerAction, &QAction::triggered, this, [this, editor, confirmMapReplacement] {
         if (!m_grpFileManager) {
             m_grpFileManager = std::make_unique<GrpFileManagerWindow>(this);
-            m_grpFileManager->openMapRequested = [this, editor, confirmMapReplacement](const QString &name, const QByteArray &data) {
+            m_grpFileManager->openMapRequested = [this, editor, confirmMapReplacement](const QString &name, const QByteArray &mapBytes) {
                 QTemporaryFile file;
-                if (!file.open() || file.write(data) != data.size() || !file.flush()) {
+                if (!file.open() || file.write(mapBytes) != mapBytes.size() || !file.flush()) {
                     QMessageBox::warning(this, "Open archive map", "Unable to prepare the map for opening.");
                     return;
                 }

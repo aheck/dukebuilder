@@ -31,8 +31,10 @@ public:
             qint64 wire = static_cast<qint64>(value);
             if (reading) {
                 stream >> wire;
-                if (static_cast<long double>(wire) < std::numeric_limits<T>::lowest()
-                    || static_cast<long double>(wire) > std::numeric_limits<T>::max()) fail();
+                if (static_cast<long double>(wire) < static_cast<long double>(std::numeric_limits<T>::lowest())
+                    || static_cast<long double>(wire) > static_cast<long double>(std::numeric_limits<T>::max())) {
+                    fail();
+                }
                 value = static_cast<T>(wire);
             } else stream << wire;
         } else if constexpr (std::is_floating_point_v<T>) {
@@ -60,10 +62,24 @@ public:
         if (present) field(*value);
     }
     template<class T> void field(std::vector<T> &values) {
-        quint32 count = values.size(); field(count);
-        if (count > 1000000 || (reading && quint64(count) > quint64(stream.device()->bytesAvailable()))) fail();
-        if (reading) values.resize(count);
-        for (auto &value : values) field(value);
+        constexpr quint32 maximumCount = 1000000;
+        quint32 count = 0;
+        if (reading) {
+            field(count);
+            if (count > maximumCount || count > stream.device()->bytesAvailable()) {
+                fail();
+            }
+            values.resize(count);
+        } else {
+            if (values.size() > maximumCount) {
+                fail();
+            }
+            count = static_cast<quint32>(values.size());
+            field(count);
+        }
+        for (auto &value : values) {
+            field(value);
+        }
     }
     [[noreturn]] static void fail() { throw std::runtime_error("Invalid or unsupported recovery snapshot."); }
 };

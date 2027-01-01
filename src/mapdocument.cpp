@@ -2389,7 +2389,7 @@ void MapDocument::removeWalls(const std::vector<WallId> &wallIds)
 
         for (int side = 0; side < 2; ++side) {
             if (oldVoidSides[id * 2 + side]) {
-                remainingVoidSides[mapped * 2 + (side ^ flipped)] = true;
+                remainingVoidSides[mapped * 2 + (flipped ? 1 - side : side)] = true;
             }
         }
     }
@@ -2602,9 +2602,9 @@ void MapDocument::setVertexPositions(
     // Moving coordinates must not infer new connections or reconstruct faces.
     // Imported loops and independent coincident vertices remain authoritative.
     if (!m_complexTopology) {
-        std::set<std::pair<qreal,qreal>> positions;
+        std::set<std::pair<qreal,qreal>> seenPositions;
         for (const auto &vertex : m_vertices) {
-            if (!std::isfinite(vertex.position.x()) || !std::isfinite(vertex.position.y()) || !positions.emplace(vertex.position.x(), vertex.position.y()).second) {
+            if (!std::isfinite(vertex.position.x()) || !std::isfinite(vertex.position.y()) || !seenPositions.emplace(vertex.position.x(), vertex.position.y()).second) {
                 m_complexTopology = true;
                 break;
             }

@@ -187,21 +187,21 @@ void TextureBrowserWidget::reload()
             DukeGrpFileEntry *entry = duke_grp_get_entry_by_index(archive.get(), index);
             if (!entry || !isEntryNamed(*entry, "PALETTE.DAT")) {
                 if (!entry || !isEntryNamed(*entry, "LOOKUP.DAT")) continue;
-                void *data = nullptr;
+                void *memberBytes = nullptr;
                 size_t size;
-                const bool sizeRead = duke_grp_get_file_data_by_index(archive.get(), index, &data, &size);
+                const bool sizeRead = duke_grp_get_file_data_by_index(archive.get(), index, &memberBytes, &size);
                 if (sizeRead && m_lookup
-                        && duke_palette_lookup_read_from_memory(m_lookup, data, size)) {
+                        && duke_palette_lookup_read_from_memory(m_lookup, memberBytes, size)) {
                     lookupLoaded = true;
                 }
                 continue;
             }
-            void *data = nullptr;
+            void *memberBytes = nullptr;
             size_t size;
             const bool sizeRead = duke_grp_get_file_data_by_index(
-                archive.get(), index, &data, &size);
+                archive.get(), index, &memberBytes, &size);
             if (sizeRead && m_palette
-                    && duke_palette_read_from_memory(m_palette, data, size)) {
+                    && duke_palette_read_from_memory(m_palette, memberBytes, size)) {
                 paletteLoaded = true;
             }
         }
@@ -230,13 +230,13 @@ void TextureBrowserWidget::reload()
                 continue;
             }
 
-            void *data = nullptr;
+            void *memberBytes = nullptr;
             size_t size;
             const bool sizeRead = duke_grp_get_file_data_by_index(
-                archive.get(), entryIndex, &data, &size);
+                archive.get(), entryIndex, &memberBytes, &size);
             ArtPointer art(duke_art_new());
             if (!sizeRead || !art
-                    || !duke_art_open_memory(art.get(), data, size)
+                    || !duke_art_open_memory(art.get(), memberBytes, size)
                     || !duke_art_read_tiles_sparse(art.get())) {
                 ++failedArtFiles;
                 continue;
