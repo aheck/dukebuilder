@@ -103,6 +103,11 @@ MainWindow::MainWindow(QWidget *parent)
         statusBar()->showMessage(message);
     });
     auto *views = new QStackedWidget(this);
+#ifdef Q_OS_WIN
+    // Keep OpenGL composition inside the view stack. A monitor-sized OpenGL
+    // surface can cover native popup menus even when the 3D view is hidden.
+    views->setAttribute(Qt::WA_NativeWindow);
+#endif
     auto *view3D = new MapView3D(views);
     views->addWidget(editor);
     views->addWidget(view3D);
@@ -1300,8 +1305,12 @@ MainWindow::MainWindow(QWidget *parent)
     m_fullScreenAction->setShortcut(QKeySequence(Qt::Key_F11));
     m_fullScreenAction->setAutoRepeat(false);
     connect(m_fullScreenAction, &QAction::triggered, this, [this](bool enabled) {
-        // Preserve the maximized state when leaving full screen.
+        const bool restoreMaximized = !enabled && isMaximized();
         setWindowState(windowState().setFlag(Qt::WindowFullScreen, enabled));
+        // Windows can clear both flags when restoring the native window frame.
+        if (restoreMaximized && !isMaximized()) {
+            showMaximized();
+        }
     });
 
     // A fullscreen game can leave our borderless window at the game's resolution.
@@ -1325,8 +1334,9 @@ MainWindow::MainWindow(QWidget *parent)
         watchScreen(monitor);
     }
     connect(qApp, &QGuiApplication::screenAdded, this, watchScreen);
-    connect(qApp, &QGuiApplication::focusWindowChanged, this, [this, fitFullScreen](QWindow *focused) {
-        if (focused && focused == windowHandle()) {
+    // Menu popups can change window focus without leaving the application.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this, fitFullScreen](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
             QTimer::singleShot(0, this, fitFullScreen);
         }
     });

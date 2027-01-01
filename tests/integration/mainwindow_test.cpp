@@ -30,6 +30,7 @@
 #include <QDataStream>
 #include <QtPlugin>
 #include <QMenu>
+#include <QMenuBar>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSettings>
@@ -110,6 +111,21 @@ void MainWindowTest::testFullScreenResolutionChange()
     window->setWindowState(window->windowState() | Qt::WindowFullScreen);
     QCoreApplication::processEvents();
 
+    // Exercise the popup at full desktop size, before simulating a resolution change.
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() == "windows") {
+        QCOMPARE(handle->surfaceType(), QSurface::RasterSurface);
+    }
+#endif
+    auto *bar = window->menuBar();
+    auto *file = bar->actions().first();
+    QVERIFY(file->menu());
+    QTest::mouseClick(handle, Qt::LeftButton, Qt::NoModifier,
+                      bar->mapTo(window.get(), bar->actionGeometry(file).center()));
+    QTRY_COMPARE(QApplication::activePopupWidget(), file->menu());
+    QVERIFY(QTest::qWaitForWindowExposed(file->menu()));
+    file->menu()->close();
+
     // Simulate the stale window size after a game restores the desktop mode.
     handle->resize(desktop.size() / 2);
     QVERIFY(handle->geometry() != desktop);
@@ -117,9 +133,15 @@ void MainWindowTest::testFullScreenResolutionChange()
     QTRY_COMPARE(handle->geometry(), desktop);
     QVERIFY(window->isFullScreen());
 
-    // A late resize can also be corrected when the detached game gives focus back.
+    // In-app focus changes should not resize the window.
     handle->resize(desktop.size() / 2);
+    const auto stale = handle->geometry();
     emit qApp->focusWindowChanged(handle);
+    QCoreApplication::processEvents();
+    QCOMPARE(handle->geometry(), stale);
+
+    // A late resize can also be corrected when the detached game gives focus back.
+    emit qApp->applicationStateChanged(Qt::ApplicationActive);
     QTRY_COMPARE(handle->geometry(), desktop);
     QVERIFY(window->isFullScreen());
 
