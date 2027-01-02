@@ -244,6 +244,13 @@ eduke32launch_test = executable(
 )
 test('eduke32launch', eduke32launch_test, suite: ['unit'])
 
+if host_machine.system() == 'darwin' and qt_is_static
+  # Conan lists the Cocoa archive and its required Apple frameworks separately.
+  app_dependencies += [dependency('qt6-qtQCocoaIntegrationPlugin'),
+                       dependency('qt6-QCocoaIntegrationPlugin')]
+  app_cpp_args += '-DDUKE_BUILDER_STATIC_COCOA_PLUGIN'
+endif
+
 if host_machine.system() == 'linux' and qt_is_static
   xcb_plugin = dependency('qt6-qtQXcbIntegrationPlugin')
   # Conan omits the static GLX integration plugin from its pkg-config metadata.

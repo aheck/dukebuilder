@@ -9,6 +9,9 @@
 #include <QStandardPaths>
 #include <QDebug>
 
+#ifdef DUKE_BUILDER_STATIC_COCOA_PLUGIN
+Q_IMPORT_PLUGIN(QCocoaIntegrationPlugin)
+#endif
 #ifdef DUKE_BUILDER_STATIC_XCB_PLUGIN
 Q_IMPORT_PLUGIN(QXcbIntegrationPlugin)
 Q_IMPORT_PLUGIN(QXcbGlxIntegrationPlugin)

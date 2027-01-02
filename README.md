@@ -1060,17 +1060,25 @@ currently handled through Duke Builder's File menu.
 
 `build-mac-app.py` deletes and recreates `build-mac`, configures Meson with
 `--buildtype=release -Db_sanitize=none`, builds the `dukebuilder` target, and
-packages it with the matching shared Qt 6 runtime. Existing files and Meson
+links Qt 6.11.1 and the Cocoa and JPEG plugins statically by default. Existing files and Meson
 settings in the selected build directory are discarded on every invocation.
 Run it on macOS with Python 3.9 or newer, Meson, Ninja, and the Xcode command
 line tools installed. The script also configures and builds `../libduke` and
 its renderer in `../libduke/build-mac-release` with sanitizers disabled and
 links the app against those static archives. The development build in
 `../libduke/build` is preserved. Release archives and bundled binaries are
-checked for sanitizer symbols before publication. Use shared Qt
-for this build; the current static Qt configuration lacks Cocoa plugin integration.
+checked for sanitizer symbols before publication.
 
-For example, with a shared Qt installation available to Meson:
+Generate Conan's native file in `build` before packaging. The script checks
+the Qt version against `conanfile.txt` and rejects a fallback to shared Qt.
+
+```sh
+./conan-install.sh
+python3 build-mac-app.py
+```
+
+To use shared Qt instead, make that installation available to Meson and pass
+its deployment tool explicitly:
 
 ```sh
 python3 build-mac-app.py --macdeployqt /path/to/Qt/bin/macdeployqt
@@ -1090,10 +1098,11 @@ cross-compile or combine builds. Apple numeric version fields use the three
 numeric components of the Meson version; any prerelease suffix is retained in
 the output name and the `DukeBuilderProjectVersion` plist field.
 
-The script stages a fresh bundle, deploys Qt frameworks and plugins using
+For shared Qt, the script deploys frameworks and plugins using
 [macdeployqt](https://doc.qt.io/qt-6/macos-deployment.html), checks the Cocoa
-and JPEG plugins, checks bundled Mach-O architectures and dependency paths,
-and verifies signatures before moving the result into place. If macdeployqt
+and JPEG plugins, and repairs missing dependencies as described below.
+Both build modes check bundled Mach-O architectures and dependency paths
+and verify signatures before moving the result into place. If macdeployqt
 misses dependencies because Homebrew plugin rpaths no longer match the bundle
 layout, the script copies the missing libraries recursively, rewrites their
 load paths to bundle-relative locations, and signs the completed bundle again.

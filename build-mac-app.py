@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Configure, build, and bundle a fresh macOS release build of Duke Builder.
 
-Requires shared Qt 6 and its matching macdeployqt, Meson, and Xcode command
+Uses static Conan Qt by default. Requires Meson and Xcode command
 line tools. No game data is included. Run --help for packaging options.
 """
 
@@ -232,8 +232,8 @@ def main():
                         help='Meson native file outside the build directory; may be repeated')
     parser.add_argument('--output-dir', type=Path, default=REPO / 'dist')
     parser.add_argument('--meson', default='meson')
-    parser.add_argument('--macdeployqt', default='macdeployqt',
-                        help='Deployment tool from the Qt installation used for this build')
+    parser.add_argument('--macdeployqt',
+                        help='Use shared Qt with this matching deployment tool instead of Conan Qt')
     parser.add_argument('--bundle-id', default='org.dukebuilder.DukeBuilder')
     parser.add_argument('--icon', type=Path, help='Override the bundled artwork with a custom .icns icon')
     parser.add_argument('--licenses-dir', type=Path,
@@ -245,8 +245,12 @@ def main():
         raise ValueError('Run this script on macOS with a native macOS build.')
     if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', args.bundle_id):
         raise ValueError('--bundle-id must be a reverse-DNS identifier.')
-    meson, deploy, otool, lipo, codesign = map(tool, (
-        args.meson, args.macdeployqt, 'otool', 'lipo', 'codesign'))
+    meson, otool, lipo, codesign = map(tool, (args.meson, 'otool', 'lipo', 'codesign'))
+    deploy = tool(args.macdeployqt) if args.macdeployqt else None
+    if not deploy and not args.native_file:
+        args.native_file = [REPO / 'build/conan_meson_native.ini']
+        if not args.native_file[0].is_file():
+            raise ValueError('Run ./conan-install.sh first or supply --native-file.')
     build_path = args.build_dir.absolute()
     build = build_path.resolve()
     # Only remove a dedicated build directory directly inside this repository.
@@ -288,6 +292,14 @@ def main():
     for native_file in native_files:
         setup.extend(['--native-file', native_file])
     run(*setup)
+    # A missing Conan pkg-config path can silently switch Meson to Homebrew qmake.
+    if not deploy:
+        expected = re.search(r'^qt/(\S+)$', (REPO / 'conanfile.txt').read_text(), re.M)[1]
+        dependencies = {dep['name']: dep['version']
+                        for dep in introspect(meson, build, 'dependencies')}
+        for name in ('Qt6Core', 'qt6-qtQCocoaIntegrationPlugin', 'qt6-qtQJpegPlugin'):
+            if dependencies.get(name) != expected:
+                raise ValueError(f'Expected static Conan Qt {expected} ({name}). Run ./conan-install.sh.')
     options = {entry['name']: entry['value']
                for entry in introspect(meson, build, 'buildoptions')}
     if options.get('buildtype') != 'release':
@@ -318,8 +330,9 @@ def main():
         raise ValueError(f'Expected a Mach-O executable: {source}')
     reject_sanitizer_symbols(source)
     linked = run(otool, '-L', source, capture=True)
-    if not re.search(r'(?:QtCore\.framework/|libQt6Core[.])', linked):
-        raise ValueError('This packager requires shared Qt 6. Static Qt needs Cocoa plugin integration in the build.')
+    shared_qt = bool(re.search(r'(?:QtCore\.framework/|libQt6Core[.])', linked))
+    if shared_qt != bool(deploy):
+        raise ValueError('Use --macdeployqt only for a shared Qt build.')
     # Homebrew plugins use relative rpaths that stop working after relocation.
     # Give macdeployqt the original library roots so it can copy their dependencies.
     deployment_paths = set()
@@ -375,13 +388,14 @@ def main():
             plistlib.dump(info, stream)
         (contents / 'PkgInfo').write_bytes(b'APPL????')
         (resources / 'qt.conf').write_text('[Paths]\nPlugins = PlugIns\n', encoding='utf-8')
-        signing = (f'-sign-for-notarization={args.sign_identity}'
-                   if args.sign_identity else '-codesign=-')
-        library_paths = [f'-libpath={path}' for path in sorted(deployment_paths)]
-        run(deploy, app, '-verbose=2', *library_paths, signing)
-        for plugin in ('platforms/libqcocoa.dylib', 'imageformats/libqjpeg.dylib'):
-            if not (contents / 'PlugIns' / plugin).is_file():
-                raise ValueError(f'macdeployqt did not deploy required plugin: {plugin}')
+        if deploy:
+            signing = (f'-sign-for-notarization={args.sign_identity}'
+                       if args.sign_identity else '-codesign=-')
+            library_paths = [f'-libpath={path}' for path in sorted(deployment_paths)]
+            run(deploy, app, '-verbose=2', *library_paths, signing)
+            for plugin in ('platforms/libqcocoa.dylib', 'imageformats/libqjpeg.dylib'):
+                if not (contents / 'PlugIns' / plugin).is_file():
+                    raise ValueError(f'macdeployqt did not deploy required plugin: {plugin}')
         complete_bundle_dependencies(app, otool, lipo, sorted(deployment_paths))
         arches = validate_bundle(app, executable, otool, lipo)
         sign_bundle(app, codesign, args.sign_identity)
